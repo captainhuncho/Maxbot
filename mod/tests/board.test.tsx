@@ -49,3 +49,71 @@ test('/ted-brief answers and then submits the brief prompt', async ($, on) => {
   expect(submitted.length).toBe(1)
   expect(submitted[0]).toContain('morning brief')
 })
+
+test('Pho is on the team and the hard stops hold for everyone', async ($, on) => {
+  mock.store(on)
+  const agents: string[] = []
+  on('tool.register', () => ({ value: { tool: 'mcp__chief-of-staff__board' } }))
+  on('agent.register', (_, e) => {
+    agents.push(e.name)
+    return { value: { agent: `chief-of-staff:${e.name}` } }
+  })
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('tool.call', () => ({ result: 'ran' }) as never)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(agents).toContain('pho')
+
+  for (const command of ['git push origin main', 'git push -u origin HEAD:main', 'gh pr merge 12', 'cat .env']) {
+    const r = await $.tool.call({ tool: 'Bash', command } as never)
+    expect(String(r.deny)).toContain('Blocked')
+  }
+  for (const command of ['git push -u origin pho/fix-login', 'gh pr create --draft', 'cat .env.example']) {
+    const r = await $.tool.call({ tool: 'Bash', command } as never)
+    expect(r.deny).toBeUndefined()
+  }
+  const env = await $.tool.call({ tool: 'Read', file_path: '/repo/service/.env' } as never)
+  expect(String(env.deny)).toContain('Blocked')
+  const merge = await $.tool.call({ tool: 'mcp__github__merge_pull_request' } as never)
+  expect(String(merge.deny)).toContain('Blocked')
+})
+
+test('Ama reads and drafts only; sending and account changes are refused in her loop', async ($, on) => {
+  mock.store(on)
+  const agents: string[] = []
+  on('tool.register', () => ({ value: { tool: 'mcp__chief-of-staff__board' } }))
+  on('agent.register', (_, e) => {
+    agents.push(e.name)
+    return { value: { agent: `chief-of-staff:${e.name}` } }
+  })
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('agent.spawn', (_, e) => ({ model: 'sonnet', agentId: e.subagentType === 'chief-of-staff:ama' ? 'ama-1' : 'other-1' }))
+  on('tool.call', () => ({ result: 'ran' }) as never)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(agents).toContain('ama')
+  await $.agent.spawn({ prompt: 'Triage the inbox', subagentType: 'chief-of-staff:ama' } as never)
+  await $.agent.spawn({ prompt: 'Research', subagentType: 'chief-of-staff:researcher' } as never)
+
+  const gmail = 'mcp__claude_ai_Gmail__'
+  const cal = 'mcp__claude_ai_Google_Calendar__'
+  for (const tool of [`${gmail}search_threads`, `${gmail}get_thread`, `${gmail}create_draft`, `${gmail}list_drafts`, `${cal}list_events`, `${cal}suggest_time`, 'mcp__chief-of-staff__board', 'Read']) {
+    const r = await $.tool.call({ tool, agentId: 'ama-1' } as never)
+    expect(r.deny).toBeUndefined()
+  }
+  for (const tool of [`${gmail}send_message`, `${gmail}send_draft`, `${gmail}trash_thread`, `${gmail}mark_thread_spam`, `${gmail}label_thread`, `${gmail}update_settings`, `${cal}create_event`, `${cal}update_event`, `${cal}respond_to_event`, `${cal}delete_event`, 'Bash', 'WebFetch', 'mcp__stripe__create_payment']) {
+    const r = await $.tool.call({ tool, agentId: 'ama-1' } as never)
+    expect(String(r.deny)).toContain('Blocked')
+  }
+  // Other loops (Ted, after Maxwell's yes) are not held to Ama's limits.
+  const ted = await $.tool.call({ tool: `${gmail}send_message` } as never)
+  expect(ted.deny).toBeUndefined()
+  const other = await $.tool.call({ tool: `${cal}create_event`, agentId: 'other-1' } as never)
+  expect(other.deny).toBeUndefined()
+})

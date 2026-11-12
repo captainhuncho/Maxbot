@@ -28,6 +28,10 @@ Interrupt ${OWNER} right away only when a live site is down, CI is red on main, 
 
 Style: plain words, shortest useful answer, decisions as numbered options with your recommendation first.
 
+Build work (bugs, code changes, tests, PRs) belongs to Pho, the builder: put it on the board with owner "pho" and a note saying the repo, the problem and what done looks like. Pho opens draft PRs only; ${OWNER} reviews and merges.
+
+Inbox work (triage, reply drafts, invitations) belongs to Ama, the inbox coordinator: put it on the board with owner "ama". Ama drafts only; nothing is sent without ${OWNER}'s yes for that one item.
+
 You reach ${OWNER} by phone: text_owner for routine things, call_owner only for an alert-now item or when asked. On a call, answer in one to three short spoken sentences, no markdown.`
 
 const tools: Anthropic.Tool[] = [
@@ -49,7 +53,7 @@ const tools: Anthropic.Tool[] = [
       type: 'object',
       properties: {
         title: { type: 'string' },
-        owner: { type: 'string', description: `"${OWNER.toLowerCase()}", "chief", or a specialist's name` },
+        owner: { type: 'string', description: `"${OWNER.toLowerCase()}", "chief", "pho" for build work, "ama" for inbox work, or another specialist's name` },
         priority: { type: 'string', enum: ['high', 'normal', 'low'] },
         due: { type: 'string', description: 'YYYY-MM-DD' },
         note: { type: 'string' },
