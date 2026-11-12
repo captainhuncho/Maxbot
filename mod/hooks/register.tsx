@@ -208,11 +208,10 @@ export const register: Register = on => {
     return deny ? { deny } : next(e)
   }).catch(($, e, next) => (next.called ? next(e) : { deny: 'Blocked: the team guard failed.' }))
 
-  for (const tool of ['Read', 'Edit', 'Write'] as const) {
-    on('tool.call', { tool }, ($, e, next) =>
-      ENV_FILE.test(e.file_path) ? { deny: "Blocked: .env files hold secrets, which are Maxwell's." } : next(e),
-    )
-  }
+  const ENV_DENY = { deny: "Blocked: .env files hold secrets, which are Maxwell's." }
+  on('tool.call', { tool: 'Read' }, ($, e, next) => (ENV_FILE.test(e.file_path) ? ENV_DENY : next(e)))
+  on('tool.call', { tool: 'Edit' }, ($, e, next) => (ENV_FILE.test(e.file_path) ? ENV_DENY : next(e)))
+  on('tool.call', { tool: 'Write' }, ($, e, next) => (ENV_FILE.test(e.file_path) ? ENV_DENY : next(e)))
 
   on('tool.call', { tool: 'mcp__github__merge_pull_request' }, () => ({
     deny: "Blocked: merging is Maxwell's call, not the team's.",
