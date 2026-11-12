@@ -8,8 +8,9 @@ The first member of an AI team. It runs as your main Claude session and keeps a 
 - **`/ted-triage`**: Ted has Ama sort your inbox and calendar into urgent, waiting on you, waiting on others and FYI, with replies drafted (never sent); you say yes per item.
 - **`/ted-wrap`**: end-of-day wrap.
 - **`/fred-audit`**: Fred, the archivist, audits backups, docs and stale work across projects (read-only) and Ted reports the gaps.
+- **`/frank-scan`**: Frank, the operations scout, checks GitHub, live sites, watcher and digest facts and server health (read-only; his shell blocks anything that changes state) and Ted reports findings worst first.
 - **Board tool** the model uses to add and update tasks; tasks persist across sessions.
-- **Team**: specialists registered as agent types (`chief-of-staff:researcher`, `chief-of-staff:writer`, `chief-of-staff:pho`, the builder, see `PHO.md`; `chief-of-staff:ama`, the inbox coordinator, see `AMA.md`; `chief-of-staff:archivist`, Fred the archivist, see `FRED.md`). Hire a new one by adding an entry to `TEAM` in `hooks/register.tsx`.
+- **Team**: specialists registered as agent types (`chief-of-staff:researcher`, `chief-of-staff:writer`, `chief-of-staff:pho`, the builder, see `PHO.md`; `chief-of-staff:ama`, the inbox coordinator, see `AMA.md`; `chief-of-staff:archivist`, Fred the archivist, see `FRED.md`; `chief-of-staff:scout`, Frank the operations scout, see `FRANK.md`). Hire a new one by adding an entry to `TEAM` in `hooks/register.tsx`.
 
 Gmail and Google Calendar connectors are used when connected. It drafts; you approve anything that leaves your hands.
 
