@@ -35,6 +35,21 @@ test('board tool adds, updates and shows tasks in the pane', async ($, on) => {
   await ui.unmount()
 })
 
+test('/ted-brief answers and then submits the brief prompt', async ($, on) => {
+  mock.store(on)
+  const clock = mock.clock(on)
+  const submitted: string[] = []
+  on('prompt.submit', (_, e) => {
+    submitted.push(e.text)
+    return { text: e.text }
+  })
+  const out = await $.command.run({ command: 'ted-brief' } as never)
+  expect(String((out as { text?: string }).text)).toContain('brief')
+  await clock.advance(1)
+  expect(submitted.length).toBe(1)
+  expect(submitted[0]).toContain('morning brief')
+})
+
 test('Fred the archivist is hired read-only and /fred-audit delegates to him', async ($, on) => {
   mock.store(on)
   const agents: { name: string; prompt: string; tools?: string[] }[] = []
