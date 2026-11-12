@@ -129,10 +129,10 @@ export const register: Register = on => {
       })
     }
 
-    await $.command.register({ name: 'cos', description: 'Open the chief of staff board' })
-    await $.command.register({ name: 'morning', description: 'Morning brief from your chief of staff' })
-    await $.command.register({ name: 'triage', description: 'Chief of staff triages your inbox' })
-    await $.command.register({ name: 'wrap', description: 'End-of-day wrap from your chief of staff' })
+    await $.command.register({ name: 'ted', description: 'Open the chief of staff board' })
+    await $.command.register({ name: 'ted-brief', description: 'Morning brief from your chief of staff' })
+    await $.command.register({ name: 'ted-triage', description: 'Chief of staff triages your inbox' })
+    await $.command.register({ name: 'ted-wrap', description: 'End-of-day wrap from your chief of staff' })
 
     $.ui.status(summary(await read($, tasks)))
     if (e.surface !== 'terminal') void $.ui.open({ id: PANE, title: 'Ted' })
@@ -148,19 +148,19 @@ export const register: Register = on => {
     }
   })
 
-  on('command.run', { command: 'cos' }, async $ => {
+  on('command.run', { command: 'ted' }, async $ => {
     await $.ui.open({ id: PANE, title: 'Ted' })
     return { text: 'Ted\'s board opened.' }
   })
-  on('command.run', { command: 'morning' }, async $ => {
+  on('command.run', { command: 'ted-brief' }, async $ => {
     void $.prompt.submit({ text: BRIEF })
     return { text: 'Preparing your morning brief…' }
   })
-  on('command.run', { command: 'triage' }, async $ => {
+  on('command.run', { command: 'ted-triage' }, async $ => {
     void $.prompt.submit({ text: TRIAGE })
     return { text: 'Triaging your inbox…' }
   })
-  on('command.run', { command: 'wrap' }, async $ => {
+  on('command.run', { command: 'ted-wrap' }, async $ => {
     void $.prompt.submit({ text: WRAP })
     return { text: 'Preparing your end-of-day wrap…' }
   })

@@ -2,10 +2,10 @@
 
 The first member of an AI team. It runs as your main Claude session and keeps a shared task board that future specialist agents plug into.
 
-- **Board pane** (`/cos`): what needs you, what the team is on, what got done. Tick a task to close it.
-- **`/morning`**: morning brief from calendar, email and the board.
-- **`/triage`**: sorts your inbox into needs-you, can-handle (drafts replies, never sends) and FYI.
-- **`/wrap`**: end-of-day wrap.
+- **Board pane** (`/ted`): what needs you, what the team is on, what got done. Tick a task to close it.
+- **`/ted-brief`**: morning brief from calendar, email and the board.
+- **`/ted-triage`**: sorts your inbox into needs-you, can-handle (drafts replies, never sends) and FYI.
+- **`/ted-wrap`**: end-of-day wrap.
 - **Board tool** the model uses to add and update tasks; tasks persist across sessions.
 - **Team**: specialists registered as agent types (`chief-of-staff:researcher`, `chief-of-staff:writer`). Hire a new one by adding an entry to `TEAM` in `hooks/register.tsx`.
 
