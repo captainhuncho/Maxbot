@@ -34,3 +34,34 @@ test('board tool adds, updates and shows tasks in the pane', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /1 open/ }))).toBeDefined()
   await ui.unmount()
 })
+
+test('Pho is on the team and the hard stops hold for everyone', async ($, on) => {
+  mock.store(on)
+  const agents: string[] = []
+  on('tool.register', () => ({ value: { tool: 'mcp__chief-of-staff__board' } }))
+  on('agent.register', (_, e) => {
+    agents.push(e.name)
+    return { value: { agent: `chief-of-staff:${e.name}` } }
+  })
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('tool.call', () => ({ result: 'ran' }) as never)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  expect(agents).toContain('pho')
+
+  for (const command of ['git push origin main', 'git push -u origin HEAD:main', 'gh pr merge 12', 'cat .env']) {
+    const r = await $.tool.call({ tool: 'Bash', command } as never)
+    expect(String(r.deny)).toContain('Blocked')
+  }
+  for (const command of ['git push -u origin pho/fix-login', 'gh pr create --draft', 'cat .env.example']) {
+    const r = await $.tool.call({ tool: 'Bash', command } as never)
+    expect(r.deny).toBeUndefined()
+  }
+  const env = await $.tool.call({ tool: 'Read', file_path: '/repo/service/.env' } as never)
+  expect(String(env.deny)).toContain('Blocked')
+  const merge = await $.tool.call({ tool: 'mcp__github__merge_pull_request' } as never)
+  expect(String(merge.deny)).toContain('Blocked')
+})
