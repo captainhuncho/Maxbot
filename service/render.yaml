@@ -35,3 +35,5 @@ services:
         sync: false
       - key: GITHUB_OWNER
         value: captainhuncho
+      - key: SITES
+        sync: false

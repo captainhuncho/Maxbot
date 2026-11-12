@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 
 import { githubOverview } from './github.js'
+import { siteStatus } from './sites.js'
 import { callOwner, textOwner } from './phone.js'
 import { store, type Task, type TaskStatus } from './store.js'
 
@@ -79,6 +80,11 @@ const tools: Anthropic.Tool[] = [
     input_schema: { type: 'object', properties: { days: { type: 'number', description: 'Look-back window, default 7' } } },
   },
   {
+    name: 'site_status',
+    description: 'Check whether each live site is up: HTTP status and response time. Read-only.',
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
     name: 'text_owner',
     description: `Send ${OWNER} a text message now. Use this to reach ${OWNER} outside the current reply, for example during a scheduled check-in.`,
     input_schema: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] },
@@ -146,6 +152,8 @@ async function runTool(name: string, input: In, channel: Channel): Promise<strin
     }
     case 'github_overview':
       return githubOverview(Number(input.days) || 7)
+    case 'site_status':
+      return siteStatus()
     case 'text_owner': {
       if (!input.message) return 'Error: message is required.'
       await textOwner(input.message)
@@ -171,10 +179,12 @@ function context(channel: Channel): string {
     .map(e => `[${e.at.slice(0, 16)} ${e.channel}] ${e.who === 'owner' ? OWNER : 'You'}: ${e.text}`)
     .join('\n')
   const open = store.tasks().filter(t => t.status !== 'done')
+  const overdue = open.filter(t => t.due && t.due < today())
   return [
     `Now: ${localTime()} (${TZ}). Today is ${today()}.`,
     `Channel: ${channel === 'call' ? `live phone call with ${OWNER}` : channel === 'sms' ? `text message from ${OWNER}` : 'scheduled check-in (no one is waiting for a reply; reach out with text_owner or call_owner if needed)'}.`,
     `Open tasks:\n${open.length ? open.map(line).join('\n') : '(none)'}`,
+    `Overdue: ${overdue.length ? overdue.map(t => `#${t.id} ${t.title} (due ${t.due})`).join('; ') : 'none'}`,
     `Recent conversation:\n${log || '(none yet)'}`,
   ].join('\n\n')
 }
