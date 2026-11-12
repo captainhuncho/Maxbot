@@ -102,7 +102,7 @@ cron.schedule(
   () =>
     checkIn(
       'morning',
-      'Morning brief. Review the board and recent conversation, then send one text with: decisions needed today, what the team is working on, and anything overdue. Under 600 characters. Call instead only if something urgent needs a decision this morning.',
+      'Morning brief. Review the board, recent conversation and github_overview (last 1 day), then send one text with: decisions needed today, what the team is working on, what changed in git across projects, and anything overdue. Under 600 characters. Call instead only if something urgent needs a decision this morning.',
     ),
   { timezone: TZ },
 )
@@ -123,7 +123,7 @@ cron.schedule(
   () =>
     checkIn(
       'watch',
-      'Hourly check. Look at the board. If a high-priority task is overdue or something waiting on the owner has been open over a day, text a short nudge (or call if truly urgent). Otherwise do nothing and reply "nothing to do".',
+      'Hourly check. Look at the board and the github_overview (last 1 day). If CI is red on a main branch, alert. If a high-priority task is overdue or something waiting on the owner has been open over a day, text a short nudge (or call if truly urgent). Otherwise do nothing and reply "nothing to do".',
     ),
   { timezone: TZ },
 )

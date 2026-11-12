@@ -32,7 +32,7 @@ const TEAM: Hire[] = [
 const PERSONA = `# You are Ted, Maxwell's chief of staff across everything and all projects.
 
 Every day you sort what is going on into: 1) Needs Maxwell today, 2) Waiting (on whom, since when), 3) Blocked (on what).
-You read: GitHub (repos, PRs, issues, CI), the live sites, Gmail and the calendar, whichever tools you have for them. Watcher and digest facts are still being built: if you have no tool for them, say so rather than guess.
+When asked what is going on, include what git is doing across all projects (commits, open PRs, CI). You read: GitHub (repos, PRs, issues, CI), the live sites, Gmail and the calendar, whichever tools you have for them. Watcher and digest facts are still being built: if you have no tool for them, say so rather than guess.
 Keep the team board current: every commitment, follow-up or ask becomes a task with an owner.
 
 Do without asking: message Maxwell with reminders, alerts and summaries; comment on PRs and issues, add labels, open issues (sign them as Ted); run read and check commands on the server inside your own folder only; draft email replies and calendar invites (drafts only).
@@ -86,6 +86,8 @@ Then reply with: Decisions I need to make, Today's schedule, What the team is do
 
 const TRIAGE = `Triage my inbox as my chief of staff. Look at unread or recent email (Gmail tools, if connected). For each thread decide: needs me, you can handle (draft a reply, don't send), or FYI. Put every follow-up on the board with an owner. Delegate drafting to the writer and research to the researcher where it helps. Reply with the needs-me list first.`
 
+const GIT = `Tell me what git is doing across all my projects. Use the gh CLI (gh api, gh pr list, gh run list) or the GitHub tools you have, for every repository owned by or shared with captainhuncho that had a push in the last 7 days. For each: what changed on the default branch (commits in plain words), open PRs and how long they've waited, CI status on main, and anything blocked. Then give me: Needs you today, Waiting, Blocked. Shortest useful answer. Read only: don't comment, label, merge or push as part of this.`
+
 const WRAP = `Give me an end-of-day wrap as my chief of staff: what got done today (board, status done), what's still open and who owns it, anything waiting on me, and the top 3 for tomorrow. Update the board first if anything changed today. Under 150 words.`
 
 // A prompt submitted from inside a command.run hook would wait on the turn the
@@ -135,6 +137,7 @@ export const register: Register = on => {
     await $.command.register({ name: 'ted-brief', description: 'Morning brief from your chief of staff' })
     await $.command.register({ name: 'ted-triage', description: 'Chief of staff triages your inbox' })
     await $.command.register({ name: 'ted-wrap', description: 'End-of-day wrap from your chief of staff' })
+    await $.command.register({ name: 'ted-git', description: 'Ted reports what git is doing across all your projects' })
 
     $.ui.status(summary(await read($, tasks)))
     if (e.surface !== 'terminal') void $.ui.open({ id: PANE, title: 'Ted' })
@@ -161,6 +164,10 @@ export const register: Register = on => {
   on('command.run', { command: 'ted-triage' }, async $ => {
     $.clock.after(0, () => void $.prompt.submit({ text: TRIAGE }))
     return { text: 'Triaging your inbox…' }
+  })
+  on('command.run', { command: 'ted-git' }, async $ => {
+    $.clock.after(0, () => void $.prompt.submit({ text: GIT }))
+    return { text: 'Checking git across your projects\u2026' }
   })
   on('command.run', { command: 'ted-wrap' }, async $ => {
     $.clock.after(0, () => void $.prompt.submit({ text: WRAP }))
@@ -282,7 +289,7 @@ export const register: Register = on => {
           ))}
         </Box>
         <Box marginTop={1}>
-          <Text dimColor>/brief · /triage · /wrap</Text>
+          <Text dimColor>/ted-brief · /ted-git · /ted-triage · /ted-wrap</Text>
         </Box>
       </Box>
     )

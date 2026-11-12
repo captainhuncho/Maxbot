@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 
+import { githubOverview } from './github.js'
 import { callOwner, textOwner } from './phone.js'
 import { store, type Task, type TaskStatus } from './store.js'
 
@@ -73,6 +74,11 @@ const tools: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'github_overview',
+    description: "What git is doing across all of the owner's repositories: recent commits on the default branch, open PRs, and CI status, for repos pushed in the last N days. Read-only.",
+    input_schema: { type: 'object', properties: { days: { type: 'number', description: 'Look-back window, default 7' } } },
+  },
+  {
     name: 'text_owner',
     description: `Send ${OWNER} a text message now. Use this to reach ${OWNER} outside the current reply, for example during a scheduled check-in.`,
     input_schema: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'] },
@@ -138,6 +144,8 @@ async function runTool(name: string, input: In, channel: Channel): Promise<strin
       store.setTasks(tasks.map(t => (t.id === old.id ? next : t)))
       return `Updated ${line(next)}`
     }
+    case 'github_overview':
+      return githubOverview(Number(input.days) || 7)
     case 'text_owner': {
       if (!input.message) return 'Error: message is required.'
       await textOwner(input.message)
