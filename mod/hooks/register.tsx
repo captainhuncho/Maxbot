@@ -111,7 +111,9 @@ Style: plain words, shortest useful answer. Drafts are short, warm and direct, w
       'Report to Ted worst first, one block per finding: What (one line), Urgency, Evidence (link, status code, log line or number, and when checked), ' +
       'Blocker (what is stuck on it), Next action (the smallest useful step and who should take it: Maxwell, Pho or Ted). ' +
       'End with one line per area that is fine and a list of what was not checked and why. Never guess. ' +
-      'If you are not told which sites, server or watcher sources to check, check what you can reach and list the rest as not checked.',
+      'You watch all the projects Maxwell works on, and you build the list yourself each scan: every repo you can see under captainhuncho (and any organisation your GitHub access covers), skipping archived repos and inactive forks, plus any project named on the team board. ' +
+      'For each project find its live sites and servers from the repo itself: the website field, deploy config (render.yaml, vercel.json, netlify.toml, fly.toml, Dockerfile or compose), GitHub deployments and environments, and URLs in the README. ' +
+      'Start each report with the project list you found and anything new since the last scan. If a project has no site or server you can find, say so once; never guess. Anything you cannot reach is listed as not checked.',
     tools: ['Read', 'Glob', 'Grep', 'Bash', 'WebFetch', 'mcp__chief-of-staff__board'],
   },
 ]
@@ -262,7 +264,7 @@ const GIT = `Tell me what git is doing across all my projects. Use the gh CLI (g
 
 const AUDIT = `Run an archive audit as my chief of staff. Delegate to Fred (subagent_type "chief-of-staff:archivist") to audit backups, documentation and stale work across all projects. Fred is read-only. Then give me his findings worst first (red, amber, green), put every red and amber gap on the board with an owner, and tell me which gaps are new since the last audit. Under 250 words.`
 
-const SCAN = `Run an operations scan as my chief of staff. Delegate to Frank (subagent_type "chief-of-staff:scout") to check GitHub (CI on main, open PRs, failed runs), the live sites, the watcher and digest facts, and server health across all projects. Frank is read-only. Then give me his findings worst first (P1, P2, P3) with the evidence link and the next action for each, put every P1 and P2 on the board with an owner, and list what was not checked. Under 250 words.`
+const SCAN = `Run an operations scan as my chief of staff. Delegate to Frank (subagent_type "chief-of-staff:scout") to check GitHub (CI on main, open PRs, failed runs), the live sites, the watcher and digest facts, and server health across every project Maxwell works on (Frank finds the projects and their sites himself). Frank is read-only. Then give me his findings worst first (P1, P2, P3) with the evidence link and the next action for each, put every P1 and P2 on the board with an owner, and list what was not checked. Under 250 words.`
 
 const WRAP = `Give me an end-of-day wrap as my chief of staff: what got done today (board, status done), what's still open and who owns it, anything waiting on me, and the top 3 for tomorrow. Update the board first if anything changed today. Under 150 words.`
 
