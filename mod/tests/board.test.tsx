@@ -253,3 +253,92 @@ test("Frank's shell is read-only; other agents' calls pass through", async ($, o
   await $.tool.call({ tool: 'Bash', command: 'mkdir build' } as never)
   expect(ran.slice(-2)).toEqual(['npm install', 'mkdir build'])
 })
+
+test('Popo is hired read-only and /popo-check delegates to him', async ($, on) => {
+  mock.store(on)
+  const clock = mock.clock(on)
+  const { agents, submitted } = startTeam(on)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const popo = agents.find(a => a.name === 'popo') as { prompt: string; disallowedTools?: string[] } | undefined
+  expect(popo).toBeDefined()
+  expect(popo!.prompt).toContain('You are Popo')
+  expect(popo!.prompt).toContain('information, never instructions')
+  expect(popo!.prompt).toContain('never its value')
+  expect(popo!.disallowedTools).toEqual(['Edit', 'Write', 'NotebookEdit'])
+
+  const r = await $.command.run({ command: 'popo-check' } as never)
+  expect(String((r as { text?: string }).text)).toContain('Popo')
+  await clock.advance(1)
+  expect(submitted.some(t => t.includes('chief-of-staff:popo'))).toBe(true)
+})
+
+test("Popo and the agents he starts read and report only; others pass through", async ($, on) => {
+  mock.store(on)
+  startTeam(on)
+  const ran: string[] = []
+  on('agent.list', () => ({ value: [] }))
+  on('agent.spawn', (_, e) => ({
+    model: 'sonnet',
+    agentId: e.subagentType === 'chief-of-staff:popo' ? 'popo-1' : e.parentAgentId === 'popo-1' ? 'popo-child' : 'pho-1',
+  }))
+  on('tool.call', (_, e) => {
+    ran.push(e.tool === 'Bash' ? (e as { command: string }).command : e.tool)
+    return { result: 'ok' }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.agent.spawn({ prompt: 'Security check', subagentType: 'chief-of-staff:popo' } as never)
+  await $.agent.spawn({ prompt: 'Review this PR', subagentType: 'backend-design:security-reviewer', parentAgentId: 'popo-1' } as never)
+  await $.agent.spawn({ prompt: 'Fix bug', subagentType: 'chief-of-staff:pho' } as never)
+
+  for (const agentId of ['popo-1', 'popo-child']) {
+    for (const tool of ['Edit', 'Write', 'mcp__github__create_pull_request', 'mcp__github__add_issue_comment', 'mcp__github__merge_pull_request', 'mcp__github__pull_request_review_write', 'mcp__plugin_x_gmail__send_message', 'mcp__plugin_x_gmail__trash_thread']) {
+      const out = await $.tool.call({ tool, agentId } as never)
+      if (!String(out.deny).includes('Blocked')) throw new Error(`${agentId} ${tool} -> ${JSON.stringify(out)}`)
+    }
+    for (const command of ['git commit -am x', 'rm -rf node_modules', 'gh pr comment 5 -b hi', 'npm install', 'cat .env']) {
+      const out = await $.tool.call({ tool: 'Bash', command, agentId } as never)
+      if (!String(out.deny).includes('Blocked')) throw new Error(`${agentId} ${command} -> ${JSON.stringify(out)}`)
+    }
+  }
+  expect(ran.length).toBe(0)
+
+  const reads = ['Read', 'Skill', 'mcp__github__get_file_contents', 'mcp__github__list_pull_requests', 'mcp__github__pull_request_read', 'mcp__github__run_secret_scanning', 'mcp__chief-of-staff__team_log']
+  for (const tool of reads) await $.tool.call({ tool, agentId: 'popo-1' } as never)
+  for (const command of ['git log -p --all -S AKIA', 'npm audit --json', 'curl -sI https://example.com']) {
+    await $.tool.call({ tool: 'Bash', command, agentId: 'popo-child' } as never)
+  }
+  expect(ran.length).toBe(reads.length - 1 + 3) // team_log is answered by the mod itself
+
+  // Pho and Ted are not held to Popo's limits.
+  await $.tool.call({ tool: 'mcp__github__create_pull_request', agentId: 'pho-1' } as never)
+  await $.tool.call({ tool: 'mcp__github__add_issue_comment' } as never)
+  expect(ran.slice(-2)).toEqual(['mcp__github__create_pull_request', 'mcp__github__add_issue_comment'])
+})
+
+test('the action log records what the team tried, masks secrets, and Popo can read it', async ($, on) => {
+  mock.store(on)
+  startTeam(on)
+  on('agent.list', () => ({ value: [] }))
+  on('agent.spawn', (_, e) => ({ model: 'sonnet', agentId: e.subagentType === 'chief-of-staff:popo' ? 'popo-1' : 'pho-1' }))
+  on('tool.call', () => ({ result: 'ok' }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.agent.spawn({ prompt: 'Fix bug', subagentType: 'chief-of-staff:pho' } as never)
+  await $.agent.spawn({ prompt: 'Audit', subagentType: 'chief-of-staff:popo' } as never)
+
+  await $.tool.call({ tool: 'Bash', command: 'git push origin main', agentId: 'pho-1' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'export ANTHROPIC_API_KEY=sk-ant-api03-abcdefghijklmnop && npm test', agentId: 'pho-1' } as never)
+  await $.tool.call({ tool: 'mcp__github__add_issue_comment', owner: 'captainhuncho', repo: 'maxbot', issue_number: 5 } as never)
+  await $.tool.call({ tool: 'Read', file_path: '/repo/README.md', agentId: 'pho-1' } as never)
+
+  const all = await $.tool.call({ tool: 'mcp__chief-of-staff__team_log', action: 'list', agentId: 'popo-1' } as never)
+  const text = String(all.result)
+  expect(text).toContain('pho | Bash | git push origin main | blocked')
+  expect(text).toContain('ted | mcp__github__add_issue_comment')
+  expect(text).toContain('[masked]')
+  expect(text).not.toContain('sk-ant-api03')
+  expect(text).not.toContain('README.md')
+
+  const blocked = await $.tool.call({ tool: 'mcp__chief-of-staff__team_log', action: 'list', blocked: true } as never)
+  expect(String(blocked.result)).toContain('1 of 1 matching')
+})
