@@ -12,6 +12,6 @@ export type Task = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'chief-of-staff': { tasks: Shaped<Task[]> }
+    'chief-of-staff': { tasks: Shaped<Task[]>; amaLoops: string[] }
   }
 }
