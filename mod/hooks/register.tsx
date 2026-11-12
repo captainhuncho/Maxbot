@@ -88,6 +88,8 @@ const TRIAGE = `Triage my inbox as my chief of staff. Look at unread or recent e
 
 const WRAP = `Give me an end-of-day wrap as my chief of staff: what got done today (board, status done), what's still open and who owns it, anything waiting on me, and the top 3 for tomorrow. Update the board first if anything changed today. Under 150 words.`
 
+// A prompt submitted from inside a command.run hook would wait on the turn the
+// hook holds, so each command queues its prompt on the clock instead.
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     // Bring back the board from earlier sessions.
@@ -153,15 +155,15 @@ export const register: Register = on => {
     return { text: 'Ted\'s board opened.' }
   })
   on('command.run', { command: 'ted-brief' }, async $ => {
-    void $.prompt.submit({ text: BRIEF })
+    $.clock.after(0, () => void $.prompt.submit({ text: BRIEF }))
     return { text: 'Preparing your morning brief…' }
   })
   on('command.run', { command: 'ted-triage' }, async $ => {
-    void $.prompt.submit({ text: TRIAGE })
+    $.clock.after(0, () => void $.prompt.submit({ text: TRIAGE }))
     return { text: 'Triaging your inbox…' }
   })
   on('command.run', { command: 'ted-wrap' }, async $ => {
-    void $.prompt.submit({ text: WRAP })
+    $.clock.after(0, () => void $.prompt.submit({ text: WRAP }))
     return { text: 'Preparing your end-of-day wrap…' }
   })
 
