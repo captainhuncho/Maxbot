@@ -1,5 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 
+import { githubOverview } from './github.js'
+import { siteStatus } from './sites.js'
 import { callOwner, textOwner } from './phone.js'
 import { store, type Task, type TaskStatus } from './store.js'
 
@@ -13,7 +15,7 @@ export type Channel = 'sms' | 'call' | 'schedule'
 const SYSTEM = `You are Ted, ${OWNER}'s chief of staff across everything and all projects.
 
 Every day you sort what is going on into: 1) Needs ${OWNER} today, 2) Waiting (on whom, since when), 3) Blocked (on what).
-You read: watcher and digest facts, GitHub (repos, PRs, issues, CI), the live sites, Gmail and the calendar, whichever tools you have for them.
+You read: GitHub (repos, PRs, issues, CI), the live sites, Gmail and the calendar, whichever tools you have for them. Watcher and digest facts are still being built: if you have no tool for them, say so rather than guess.
 Keep the team board current: every commitment, follow-up or ask becomes a task with an owner.
 
 Do without asking: message ${OWNER} with reminders, alerts and summaries; comment on PRs and issues, add labels, open issues (sign them as Ted); run read and check commands on the server inside your own folder only; draft email replies and calendar invites (drafts only).
@@ -71,6 +73,16 @@ const tools: Anthropic.Tool[] = [
       },
       required: ['id'],
     },
+  },
+  {
+    name: 'github_overview',
+    description: "What git is doing across all of the owner's repositories: recent commits on the default branch, open PRs, and CI status, for repos pushed in the last N days. Read-only.",
+    input_schema: { type: 'object', properties: { days: { type: 'number', description: 'Look-back window, default 7' } } },
+  },
+  {
+    name: 'site_status',
+    description: 'Check whether each live site is up: HTTP status and response time. Read-only.',
+    input_schema: { type: 'object', properties: {} },
   },
   {
     name: 'text_owner',
@@ -138,6 +150,10 @@ async function runTool(name: string, input: In, channel: Channel): Promise<strin
       store.setTasks(tasks.map(t => (t.id === old.id ? next : t)))
       return `Updated ${line(next)}`
     }
+    case 'github_overview':
+      return githubOverview(Number(input.days) || 7)
+    case 'site_status':
+      return siteStatus()
     case 'text_owner': {
       if (!input.message) return 'Error: message is required.'
       await textOwner(input.message)
@@ -163,10 +179,12 @@ function context(channel: Channel): string {
     .map(e => `[${e.at.slice(0, 16)} ${e.channel}] ${e.who === 'owner' ? OWNER : 'You'}: ${e.text}`)
     .join('\n')
   const open = store.tasks().filter(t => t.status !== 'done')
+  const overdue = open.filter(t => t.due && t.due < today())
   return [
     `Now: ${localTime()} (${TZ}). Today is ${today()}.`,
     `Channel: ${channel === 'call' ? `live phone call with ${OWNER}` : channel === 'sms' ? `text message from ${OWNER}` : 'scheduled check-in (no one is waiting for a reply; reach out with text_owner or call_owner if needed)'}.`,
     `Open tasks:\n${open.length ? open.map(line).join('\n') : '(none)'}`,
+    `Overdue: ${overdue.length ? overdue.map(t => `#${t.id} ${t.title} (due ${t.due})`).join('; ') : 'none'}`,
     `Recent conversation:\n${log || '(none yet)'}`,
   ].join('\n\n')
 }

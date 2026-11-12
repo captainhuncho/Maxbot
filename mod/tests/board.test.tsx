@@ -62,7 +62,7 @@ test('Fred the archivist is hired read-only and /fred-audit delegates to him', a
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('ui.status', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('clock.after', () => ({ value: undefined }))
+  const clock = mock.clock(on)
   on('prompt.submit', (_, e) => {
     submitted.push((e as { text: string }).text)
     return { text: (e as { text: string }).text }
@@ -79,6 +79,6 @@ test('Fred the archivist is hired read-only and /fred-audit delegates to him', a
 
   const r = await $.command.run({ command: 'fred-audit' } as never)
   expect(String((r as { text?: string }).text)).toContain('Fred')
-  await new Promise(res => setTimeout(res, 20))
+  await clock.advance(1)
   expect(submitted.some(t => t.includes('chief-of-staff:archivist'))).toBe(true)
 })
