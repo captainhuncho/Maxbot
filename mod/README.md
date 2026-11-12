@@ -2,6 +2,8 @@
 
 The first member of an AI team. It runs as your main Claude session and keeps a shared task board that future specialist agents plug into.
 
+- **My team pane** (`/team`): every agent like a chat list, with an avatar, a green dot while working, when they were last active and a one-line preview of their latest report. Tap one for their open tasks, recent actions and a **Talk to** button that starts a message to them through Ted.
+- **Scheduled jobs pane** (`/jobs`): Ted's 06:42 brief, 17:43 wrap and hourly watch, with **Run now** for the brief and wrap.
 - **Board pane** (`/ted`): what needs you, what the team is on, what got done. Tick a task to close it.
 - **`/ted-brief`**: morning brief from calendar, email and the board.
 - **`/ted-git`**: what git is doing across all your projects (commits, open PRs, CI on main).

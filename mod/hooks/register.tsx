@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import type { LogEntry, Task, TaskStatus } from '../types'
+import { registerTeam, teamSpawn, teamStart } from './team'
 
 // ---------------------------------------------------------------------------
 // The team. The chief of staff is the main session; each entry below is a
@@ -438,6 +439,7 @@ export const register: Register = on => {
 
     $.ui.status(summary(await read($, tasks)))
     if (e.surface !== 'terminal') void $.ui.open({ id: PANE, title: 'Ted' })
+    await teamStart($, e.surface)
 
     return next(e)
   })
@@ -476,6 +478,7 @@ export const register: Register = on => {
     const out = await next(e)
     const id = 'agentId' in out ? out.agentId : undefined
     if (e.subagentType === AMA_TYPE && id) await update($, amaLoops, l => [...l, id])
+    await teamSpawn($, e.subagentType, id, e.description || e.prompt)
     if (id) {
       await update($, agentTypes, m => ({ ...m, [id]: e.subagentType }))
       const parentIsPopo = !!e.parentAgentId && (await read($, popoLoops)).includes(e.parentAgentId)
@@ -671,4 +674,7 @@ export const register: Register = on => {
       </Box>
     )
   })
+
+  // The My team and Scheduled jobs panes (hooks/team.tsx).
+  registerTeam(on)
 }
