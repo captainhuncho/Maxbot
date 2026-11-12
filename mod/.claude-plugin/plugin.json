@@ -1,0 +1,6 @@
+{
+  "name": "chief-of-staff",
+  "version": "0.1.0",
+  "description": "An AI chief of staff: task board pane, morning brief, inbox triage, and a team roster future agents plug into",
+  "types": "./types/index.d.ts"
+}

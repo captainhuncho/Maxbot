@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: chief-of-staff
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    disk:
+      name: cos-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATA_DIR
+        value: /var/data
+      - key: COS_MODEL
+        value: claude-opus-5-5
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_PHONE_NUMBER
+        sync: false
+      - key: OWNER_NAME
+        value: Maxwell
+      - key: OWNER_PHONE
+        sync: false
+      - key: TIMEZONE
+        value: Africa/Accra
+      - key: PUBLIC_URL
+        sync: false
