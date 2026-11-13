@@ -1,6 +1,6 @@
-# Maxbot
+# Maxbot: Ted and the team
 
-Maxwell's AI team, led by **Ted**, the chief of staff.
+Maxwell's AI team, led by **Ted**, the chief of staff. Maxbot is only the name of this repo: the team goes by its members' names (Ted, Pho, Ama, Fred, Frank, Popo), never "Maxbot".
 
 - **Ted**, chief of staff: [TED.md](TED.md)
 - **Pho**, builder: investigates bugs, prepares changes on its own branch, runs tests, drafts PRs. Never merges. [PHO.md](PHO.md)
