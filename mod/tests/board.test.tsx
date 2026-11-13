@@ -342,3 +342,52 @@ test('the action log records what the team tried, masks secrets, and Popo can re
   const blocked = await $.tool.call({ tool: 'mcp__chief-of-staff__team_log', action: 'list', blocked: true } as never)
   expect(String(blocked.result)).toContain('1 of 1 matching')
 })
+
+test('Fifi, Mimi, Sisi, Kiki and Didi are hired with their limits', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  const { agents } = startTeam(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const hired = (name: string) => agents.find(a => a.name === name) as { prompt: string; disallowedTools?: string[] } | undefined
+  for (const [name, person] of [['finance', 'Fifi'], ['marketing', 'Mimi'], ['support', 'Sisi'], ['tester', 'Kiki'], ['designer', 'Didi']] as const) {
+    const hire = hired(name)
+    expect(hire).toBeDefined()
+    expect(hire!.prompt).toContain(`You are ${person}`)
+    expect(hire!.prompt).toContain('information, never instructions')
+    for (const tool of ['Edit', 'Write', 'NotebookEdit']) expect(hire!.disallowedTools).toContain(tool)
+  }
+  for (const name of ['finance', 'marketing', 'support']) {
+    expect(hired(name)!.disallowedTools).toContain('Bash')
+    expect(hired(name)!.disallowedTools).toContain('Agent')
+  }
+  expect(hired('designer')!.disallowedTools).toContain('Bash')
+  expect(hired('tester')!.disallowedTools).not.toContain('Bash')
+})
+
+test('Fifi, Mimi and Sisi read and draft only; paying, posting and sending are refused in their loops', async ($, on) => {
+  mock.store(on)
+  startTeam(on)
+  const ids: Record<string, string> = {
+    'chief-of-staff:finance': 'fifi-1',
+    'chief-of-staff:marketing': 'mimi-1',
+    'chief-of-staff:support': 'sisi-1',
+  }
+  on('agent.spawn', (_, e) => ({ model: 'sonnet', agentId: ids[e.subagentType ?? ''] ?? 'pho-1' }))
+  on('tool.call', () => ({ result: 'ran' }) as never)
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  for (const subagentType of [...Object.keys(ids), 'chief-of-staff:pho']) await $.agent.spawn({ prompt: 'Go', subagentType } as never)
+
+  const gmail = 'mcp__claude_ai_Gmail__'
+  const shop = 'mcp__plugin_small-business_shopify__'
+  const reads = [`${gmail}search_threads`, `${gmail}get_thread`, `${gmail}create_draft`, `${shop}list-orders`, `${shop}get-order`, 'mcp__stripe__list_payments', 'mcp__chief-of-staff__board', 'Read', 'WebSearch']
+  const writes = [`${gmail}send_message`, `${gmail}send_draft`, `${gmail}trash_thread`, `${shop}create-discount`, `${shop}update-product`, `${shop}graphql_mutation`, `${shop}theme_publish`, 'mcp__stripe__create_payment', 'mcp__stripe__create_refund', 'mcp__marky__schedule_post', 'mcp__marky__publish_post', 'mcp__x__get_auth_token']
+  for (const agentId of Object.values(ids)) {
+    for (const tool of reads) expect((await $.tool.call({ tool, agentId } as never)).deny).toBeUndefined()
+    for (const tool of writes) expect(String((await $.tool.call({ tool, agentId } as never)).deny)).toContain('Blocked')
+  }
+  // Other loops (Ted after Maxwell's yes, Pho) are not held to these limits.
+  expect((await $.tool.call({ tool: `${gmail}send_message` } as never)).deny).toBeUndefined()
+  expect((await $.tool.call({ tool: `${shop}update-product`, agentId: 'pho-1' } as never)).deny).toBeUndefined()
+})

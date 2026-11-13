@@ -24,6 +24,11 @@ const ROSTER: Member[] = [
   { id: 'archivist', name: 'Fred', avatar: '🗄️', title: 'Archivist', owners: ['fred', 'archivist'], agent: 'archivist' },
   { id: 'scout', name: 'Frank', avatar: '🔭', title: 'Ops scout', owners: ['frank', 'scout'], agent: 'scout' },
   { id: 'popo', name: 'Popo', avatar: '🛡️', title: 'Safety & security', owners: ['popo', 'security'], agent: 'popo' },
+  { id: 'finance', name: 'Fifi', avatar: '🧾', title: 'Finance', owners: ['fifi', 'finance'], agent: 'finance' },
+  { id: 'marketing', name: 'Mimi', avatar: '📣', title: 'Marketing', owners: ['mimi', 'marketing'], agent: 'marketing' },
+  { id: 'support', name: 'Sisi', avatar: '💬', title: 'Customer support', owners: ['sisi', 'support'], agent: 'support' },
+  { id: 'tester', name: 'Kiki', avatar: '🧪', title: 'Tester', owners: ['kiki', 'tester', 'qa'], agent: 'tester' },
+  { id: 'designer', name: 'Didi', avatar: '🎨', title: 'Designer', owners: ['didi', 'designer'], agent: 'designer' },
   { id: 'researcher', name: 'Researcher', avatar: '🔎', title: 'Research', owners: ['researcher'], agent: 'researcher' },
   { id: 'writer', name: 'Writer', avatar: '✍️', title: 'Drafts', owners: ['writer'], agent: 'writer' },
 ]

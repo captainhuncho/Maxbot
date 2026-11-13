@@ -17,6 +17,7 @@ declare module 'claude-code' {
     'chief-of-staff': {
       tasks: Shaped<Task[]>
       amaLoops: string[]
+      draftLoops: string[]
       popoLoops: string[]
       agentTypes: Record<string, string>
       teamLog: LogEntry[]
