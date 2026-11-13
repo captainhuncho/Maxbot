@@ -48,6 +48,8 @@ const lessons = atom({ plugin: 'chief-of-staff', key: 'lessons' } as const, {} a
 // What Maxwell typed in this session (keys masked), and whether the turn now running began with him typing.
 const ownerSaid = atom({ plugin: 'chief-of-staff', key: 'ownerSaid' } as const, [] as string[])
 const ownerTurn = atom({ plugin: 'chief-of-staff', key: 'ownerTurn' } as const, false)
+// The latest message Maxwell typed, kept even when empty, so an older message never stands in for it.
+const ownerTyped = atom({ plugin: 'chief-of-staff', key: 'ownerTyped' } as const, '')
 
 function memberKey(who: string | undefined): string {
   const key = (who ?? '').trim().toLowerCase().replace(PREFIX, '')
@@ -70,6 +72,16 @@ const HEADER =
 export async function lessonsFor($: EngineInterface, who: string | undefined): Promise<string> {
   const list = ((await read($, lessons))[memberKey(who)] ?? []).filter(l => !l.pending)
   return list.length ? `${HEADER}\n${list.map(l => `- ${l.text}`).join('\n')}` : ''
+}
+
+/**
+ * What Maxwell typed to start the turn now running, as plain lower-case words;
+ * '' when the turn did not begin with him typing (a schedule, a notification,
+ * another session, a plugin).
+ */
+export async function ownerTypedThisTurn($: EngineInterface): Promise<string> {
+  if (!(await read($, ownerTurn))) return ''
+  return plain(await read($, ownerTyped))
 }
 
 /** Maxwell's Approve or Reject on a pending proposal, from the My team pane. */
@@ -130,6 +142,7 @@ export function registerLessons(on: On, members: string[], mask: (text: string) 
     if (kind === 'composer' || kind === 'bridge') {
       const text = mask(flat(e.text)).slice(0, MAX_SAID_CHARS)
       if (text) await update($, ownerSaid, list => [...list, text].slice(-MAX_SAID))
+      await update($, ownerTyped, () => text)
       await update($, ownerTurn, () => true)
     } else if (!e.turnId) {
       await update($, ownerTurn, () => false)
