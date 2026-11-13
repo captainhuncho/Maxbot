@@ -4,9 +4,14 @@ The first member of an AI team. It runs as your main Claude session and keeps a 
 
 - **Board pane** (`/ted`): what needs you, what the team is on, what got done. Tick a task to close it.
 - **`/ted-brief`**: morning brief from calendar, email and the board.
-- **`/ted-git`, `/ted-triage`**: sorts your inbox into needs-you, can-handle (drafts replies, never sends) and FYI.
+- **`/ted-git`**: what git is doing across all your projects (commits, open PRs, CI on main).
+- **`/ted-triage`**: Ted has Ama sort your inbox and calendar into urgent, waiting on you, waiting on others and FYI, with replies drafted (never sent); you say yes per item.
 - **`/ted-wrap`**: end-of-day wrap.
+- **`/fred-audit`**: Fred, the archivist, audits backups, docs and stale work across projects (read-only) and Ted reports the gaps.
+- **`/frank-scan`**: Frank, the operations scout, checks GitHub, live sites, watcher and digest facts and server health (read-only; his shell blocks anything that changes state) and Ted reports findings worst first.
 - **Board tool** the model uses to add and update tasks; tasks persist across sessions.
-- **Team**: specialists registered as agent types (`chief-of-staff:researcher`, `chief-of-staff:writer`). Hire a new one by adding an entry to `TEAM` in `hooks/register.tsx`.
+- **Team**: specialists registered as agent types (`chief-of-staff:researcher`, `chief-of-staff:writer`, `chief-of-staff:pho`, the builder, see `PHO.md`; `chief-of-staff:ama`, the inbox coordinator, see `AMA.md`; `chief-of-staff:archivist`, Fred the archivist, see `FRED.md`; `chief-of-staff:scout`, Frank the operations scout, see `FRANK.md`). Hire a new one by adding an entry to `TEAM` in `hooks/register.tsx`.
 
 Gmail and Google Calendar connectors are used when connected. It drafts; you approve anything that leaves your hands.
+
+**Hard stops** apply to the chief and every specialist: Bash `git push` to main, `gh pr merge`, remote branch deletes, `gh secret`, and reading or editing `.env` files are refused, as is the GitHub merge tool. Ama's runs are held tighter: only tools that read or save drafts (`search_*`, `list_*`, `get_*`, `create_draft`, ...) run; anything that sends, changes the calendar, deletes, labels or touches settings, sign-ins or payments is refused.
