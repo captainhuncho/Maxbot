@@ -25,3 +25,14 @@ Gmail and Google Calendar connectors are used when connected. It drafts; you app
 **GateGuard.** Maxwell's GateGuard hook stops the first shell command of a session and asks for facts. Every agent's prompt, Ted's included, says to state the facts and retry once, and never to retry a `Blocked:` refusal. GateGuard itself is not changed.
 
 **Helpers** are never freer than the agent that started them: a helper joins its parent's guard, is denied every tool its parent's line is denied (so a helper started by Sam cannot edit and one started by Jessy has no shell, whatever agent type it is), and one specialist run may start at most 5, helpers of helpers included. Ama, Ben, Mimi and Paul cannot start helpers. Ted's own delegations are not counted. Ben's, Mimi's and Paul's runs have no shell, edit, write or sub-agent tools, and only connector tools that read or save a draft: paying, refunding, posting, scheduling and sending are refused. Sam has no edit or write tools; Jessy has no edit, write or shell tools.
+
+## Install
+
+The repo root is a plugin marketplace (`.claude-plugin/marketplace.json`) that lists this folder. To have Ted in every Claude session on this Mac, add the checkout as a marketplace once and install from it:
+
+```bash
+claude plugin marketplace add "/Users/maxwelladjavon/APP PROJECT/Maxbot"
+claude plugin install chief-of-staff@maxbot --scope user
+```
+
+The mod is read from the checkout, so new sessions run whatever that folder holds: keep it on `main`. A link to this folder from another marketplace does not work; Claude refuses a plugin whose files resolve outside its marketplace folder. From GitHub instead: `/plugin install chief-of-staff --marketplace captainhuncho/Maxbot`.
