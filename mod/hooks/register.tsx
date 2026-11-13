@@ -3,6 +3,7 @@ import type { Register } from 'claude-code'
 
 import type { LogEntry, Task, TaskStatus } from '../types'
 import { lessonsFor, lessonsStart, registerLessons } from './lessons'
+import { equip } from './skills'
 import { registerTeam, teamSpawn, teamStart } from './team'
 
 // ---------------------------------------------------------------------------
@@ -267,7 +268,8 @@ const AMA_TYPE = 'chief-of-staff:ama'
 const AMA_DENY =
   /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|filter|vacation|auth|login|token|password|secret|payment|billing|invoice|charge/i
 const AMA_ALLOW = /^(search|list|get|read|fetch|find|query|suggest)([_-]|$)|^(create|update)[_-]draft$/i
-const AMA_LOCAL = new Set(['Read', 'Grep', 'Glob', 'TodoWrite', 'ToolSearch', 'mcp__chief-of-staff__board'])
+// Skill only loads a method's text; every call she makes after it still passes this guard.
+const AMA_LOCAL = new Set(['Read', 'Grep', 'Glob', 'TodoWrite', 'ToolSearch', 'Skill', 'mcp__chief-of-staff__board'])
 
 function amaGuard(tool: string): string | undefined {
   if (AMA_LOCAL.has(tool)) return undefined
@@ -539,8 +541,9 @@ export const register: Register = on => {
       await $.agent.register({
         name: hire.name,
         description: `${hire.role} Delegated to by the chief of staff.`,
-        prompt: hire.prompt,
-        ...(hire.tools ? { tools: hire.tools } : {}),
+        prompt: hire.prompt + equip(hire.name),
+        // An agent held to a tool list needs the Skill tool to load its skills.
+        ...(hire.tools ? { tools: equip(hire.name) ? [...hire.tools, 'Skill'] : hire.tools } : {}),
         ...(hire.disallowedTools ? { disallowedTools: hire.disallowedTools } : {}),
       })
     }
@@ -569,7 +572,7 @@ export const register: Register = on => {
     return {
       sections: [
         ...out.sections,
-        { id: 'chief-of-staff:persona', text: PERSONA, scope: 'session' as const },
+        { id: 'chief-of-staff:persona', text: PERSONA + equip('ted'), scope: 'session' as const },
         ...(learned ? [{ id: 'chief-of-staff:lessons', text: learned, scope: 'session' as const }] : []),
       ],
     }
