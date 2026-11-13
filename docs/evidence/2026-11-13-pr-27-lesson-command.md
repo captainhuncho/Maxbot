@@ -24,7 +24,7 @@ One new way to approve or reject a lesson. It decides only when the command's or
 | CI on PR #27 at `8386f60`: `mod (validate, test)`, `service (typecheck, lint, test)` | Passed |
 | CI on PR #26 at `286e352`: same two jobs | Passed |
 | CI on `main` at `8976e3c` | Cancelled: the next merge landed seconds later and replaced the run |
-| CI on `main` at `a6d5997` (holds both changes) | Queued when this note was written; not read again |
+| CI on `main` at `a6d5997` (holds both changes) | Passed |
 | `claude plugin test mod` in the main checkout at `a6d5997` | Passed: 33 pass, 0 fail |
 
 ## Where it runs
