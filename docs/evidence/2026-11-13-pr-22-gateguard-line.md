@@ -25,7 +25,7 @@ None. Prompt text only.
 | `claude plugin validate mod` (local) | Passed with warnings (no LICENSE, no marketplace line) |
 | CI on PR #22 at `06908b6`: `mod (validate, test)`, `service (typecheck, lint, test)` | Passed |
 | CI on `main` at `1b73823` (before the merge) | Passed |
-| CI on `main` at `00b62c8` | Running when this note was written |
+| CI on `main` at `00b62c8` | Passed |
 | `npm audit --omit=dev` | Not run: `service/` is unchanged and `mod/` has no dependencies |
 
 ## Live checks in a real Claude session
