@@ -275,7 +275,10 @@ const AMA_DENY =
   /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|filter|vacation|auth|login|token|password|secret|payment|billing|invoice|charge/i
 const AMA_ALLOW = /^(search|list|get|read|fetch|find|query|suggest)([_-]|$)|^(create|update)[_-]draft$/i
 // Skill only loads a method's text; every call she makes after it still passes this guard.
-const AMA_LOCAL = new Set(['Read', 'Grep', 'Glob', 'TodoWrite', 'ToolSearch', 'Skill', 'mcp__chief-of-staff__board'])
+// SubagentHandback is the report to whoever started the run: it has no recipient, so it reaches nobody else.
+// SendMessage stays out: it can address other agents and other sessions.
+const HANDBACK = 'SubagentHandback'
+const AMA_LOCAL = new Set(['Read', 'Grep', 'Glob', 'TodoWrite', 'ToolSearch', 'Skill', 'mcp__chief-of-staff__board', HANDBACK])
 
 function amaGuard(tool: string): string | undefined {
   if (AMA_LOCAL.has(tool)) return undefined
@@ -346,7 +349,7 @@ function scoutBlock(command: string): string | undefined {
 const POPO_TYPE = 'chief-of-staff:popo'
 const POPO_LOCAL = new Set([
   'Read', 'Grep', 'Glob', 'Bash', 'WebFetch', 'WebSearch', 'Skill', 'Agent', 'ToolSearch', 'TodoWrite',
-  'mcp__chief-of-staff__board', 'mcp__chief-of-staff__team_log',
+  'mcp__chief-of-staff__board', 'mcp__chief-of-staff__team_log', HANDBACK,
 ])
 const POPO_ALLOW = /^(search|list|get|read|fetch|find|query|scan|run_secret_scanning|describe|inspect)([_-]|$)|[_-](read|get|list)$/i
 const POPO_DENY =
