@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { On } from 'claude-code'
 
 const PANE = {
   plugin: 'chief-of-staff',
@@ -151,7 +152,7 @@ test('Fred the archivist is hired read-only and /fred-audit delegates to him', a
   expect(submitted.some(t => t.includes('chief-of-staff:archivist'))).toBe(true)
 })
 
-function startTeam(on: Parameters<Parameters<typeof test>[1]>[1]) {
+function startTeam(on: On) {
   const agents: { name: string; prompt: string; tools?: string[] }[] = []
   const submitted: string[] = []
   on('tool.register', () => ({ value: { tool: 'mcp__chief-of-staff__board' } }))

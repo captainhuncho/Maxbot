@@ -1,10 +1,11 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { On } from 'claude-code'
 
 const props = { isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } as const
 const TEAM = { plugin: 'chief-of-staff', component: 'Pane', requestId: 'cos-team', props: { title: 'My team', ...props } } as const
 const JOBS = { plugin: 'chief-of-staff', component: 'Pane', requestId: 'cos-jobs', props: { title: 'Scheduled jobs', ...props } } as const
 
-function base(on: Parameters<Parameters<typeof test>[1]>[1]) {
+function base(on: On) {
   mock.store(on)
   mock.clock(on)
   const opened: string[] = []

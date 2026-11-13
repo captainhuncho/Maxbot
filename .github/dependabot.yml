@@ -1,0 +1,31 @@
+version: 2
+updates:
+  # Keeps the SHA-pinned actions in .github/workflows current. Dependabot
+  # updates the SHA and the version comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+
+  # The service's npm packages, including the exact-pinned lint tools.
+  # Remove the minimatch override in service/package.json once eslint and
+  # typescript-eslint accept minimatch 11.
+  - package-ecosystem: npm
+    directory: /service
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+
+  # The Claude Code CLI pin the mod job installs.
+  - package-ecosystem: npm
+    directory: /.github/ci
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
