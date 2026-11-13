@@ -1,5 +1,5 @@
 export type LogEntry = { at: string; who: string; tool: string; detail: string; outcome: string }
-export type Lesson = { id: string; text: string; at: string }
+export type Lesson = { id: string; text: string; at: string; quote?: string; pending?: boolean }
 export type MemberActivity = { status: 'working' | 'idle'; at: string; since?: string; task?: string; preview?: string }
 export type TaskStatus = 'todo' | 'doing' | 'waiting' | 'done'
 export type Task = {
@@ -23,6 +23,8 @@ declare module 'claude-code' {
       agentTypes: Record<string, string>
       teamLog: LogEntry[]
       lessons: Record<string, Lesson[]>
+      ownerSaid: string[]
+      ownerTurn: boolean
       teamActivity: Record<string, MemberActivity>
       teamRuns: Record<string, string>
       teamOpen: string

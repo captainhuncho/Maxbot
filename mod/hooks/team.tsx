@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
 import type { Lesson, LogEntry, MemberActivity, Task } from '../types'
+import { decideLesson } from './lessons'
 
 // ---------------------------------------------------------------------------
 // "My team": a pane that lists each agent like a chat list (avatar, a green
@@ -169,12 +170,31 @@ export function registerTeam(on: On) {
       await $.prompt.fill({ text: box.text ? ` ${text}` : text, mode: box.text ? 'append' : 'replace' })
     }
     const working = ROSTER.filter(m => acts[m.id]?.status === 'working').length
+    const waiting = ROSTER.flatMap(m => (learned[m.id] ?? []).filter(l => l.pending).map(l => ({ m, l })))
 
     return (
       <Box flexDirection="column">
         <Text dimColor>
           {ROSTER.length} on the team · {working} working
         </Text>
+        {waiting.map(({ m, l }) => (
+          <Box flexDirection="column" marginTop={1} borderStyle="round">
+            <Text bold>
+              Lesson for {m.name}, waiting for you
+            </Text>
+            <Text>{l.text}</Text>
+            <Text dimColor>You said: “{l.quote}”</Text>
+            <Box flexDirection="row" marginTop={1}>
+              <Button key={`approve-${m.id}-${l.id}`} onPress={() => decideLesson($, m.id, l.id, true)}>
+                Approve
+              </Button>
+              <Text> </Text>
+              <Button key={`reject-${m.id}-${l.id}`} onPress={() => decideLesson($, m.id, l.id, false)}>
+                Reject
+              </Button>
+            </Box>
+          </Box>
+        ))}
         {ROSTER.map(m => {
           const a = acts[m.id]
           const last = lastLog(m.id)
@@ -224,7 +244,7 @@ export function registerTeam(on: On) {
                         {ago(l.at, nowMs)} {l.tool} {l.outcome === 'ok' ? '' : `(${l.outcome})`}
                       </Text>
                     ))}
-                  {(learned[m.id] ?? []).map(l => (
+                  {(learned[m.id] ?? []).filter(l => !l.pending).map(l => (
                     <Text dimColor>
                       ✎ Lesson #{l.id}: {l.text}
                     </Text>
