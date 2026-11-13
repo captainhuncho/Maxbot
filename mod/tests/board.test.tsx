@@ -343,14 +343,14 @@ test('the action log records what the team tried, masks secrets, and Popo can re
   expect(String(blocked.result)).toContain('1 of 1 matching')
 })
 
-test('Fifi, Mimi, Sisi, Kiki and Didi are hired with their limits', async ($, on) => {
+test('Ben, Mimi, Paul, Sam and Jessy are hired with their limits', async ($, on) => {
   mock.store(on)
   mock.clock(on)
   const { agents } = startTeam(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const hired = (name: string) => agents.find(a => a.name === name) as { prompt: string; disallowedTools?: string[] } | undefined
-  for (const [name, person] of [['finance', 'Fifi'], ['marketing', 'Mimi'], ['support', 'Sisi'], ['tester', 'Kiki'], ['designer', 'Didi']] as const) {
+  for (const [name, person] of [['finance', 'Ben'], ['marketing', 'Mimi'], ['support', 'Paul'], ['tester', 'Sam'], ['designer', 'Jessy']] as const) {
     const hire = hired(name)
     expect(hire).toBeDefined()
     expect(hire!.prompt).toContain(`You are ${person}`)
@@ -365,13 +365,13 @@ test('Fifi, Mimi, Sisi, Kiki and Didi are hired with their limits', async ($, on
   expect(hired('tester')!.disallowedTools).not.toContain('Bash')
 })
 
-test('Fifi, Mimi and Sisi read and draft only; paying, posting and sending are refused in their loops', async ($, on) => {
+test('Ben, Mimi and Paul read and draft only; paying, posting and sending are refused in their loops', async ($, on) => {
   mock.store(on)
   startTeam(on)
   const ids: Record<string, string> = {
-    'chief-of-staff:finance': 'fifi-1',
+    'chief-of-staff:finance': 'ben-1',
     'chief-of-staff:marketing': 'mimi-1',
-    'chief-of-staff:support': 'sisi-1',
+    'chief-of-staff:support': 'paul-1',
   }
   on('agent.spawn', (_, e) => ({ model: 'sonnet', agentId: ids[e.subagentType ?? ''] ?? 'pho-1' }))
   on('tool.call', () => ({ result: 'ran' }) as never)

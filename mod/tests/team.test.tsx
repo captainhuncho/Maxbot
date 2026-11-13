@@ -37,7 +37,7 @@ test('My team lists everyone, shows who is working and their latest report', asy
 
   for (const surface of ['terminal', 'desktop', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...TEAM, surface })
-    for (const name of ['Ted', 'Pho', 'Ama', 'Fred', 'Frank', 'Popo', 'Fifi', 'Mimi', 'Sisi', 'Kiki', 'Didi']) {
+    for (const name of ['Ted', 'Pho', 'Ama', 'Fred', 'Frank', 'Popo', 'Ben', 'Mimi', 'Paul', 'Sam', 'Jessy']) {
       expect(await ui.find({ type: 'Text', text: new RegExp(`^${name}$`) })).toBeDefined()
     }
     expect(await ui.find({ type: 'Text', text: /0 working/ })).toBeDefined()

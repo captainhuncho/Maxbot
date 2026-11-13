@@ -146,11 +146,11 @@ Style: plain words, shortest useful answer. Drafts are short, warm and direct, w
     disallowedTools: ['Edit', 'Write', 'NotebookEdit'],
   },
   {
-    // Source text: FIFI.md. Keep the two in step. draftGuard below enforces her limits in code.
+    // Source text: BEN.md. Keep the two in step. draftGuard below enforces these limits in code.
     name: 'finance',
-    role: 'Fifi, finance: tracks invoices, bills, subscriptions and spend, flags what is due or odd, and drafts invoices and payment reminders for Ted. Never pays, never sends.',
+    role: 'Ben, finance: tracks invoices, bills, subscriptions and spend, flags what is due or odd, and drafts invoices and payment reminders for Ted. Never pays, never sends.',
     disallowedTools: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Agent'],
-    prompt: `You are Fifi, the finance agent on Maxwell's AI team, run by Ted, the chief of staff. You keep the numbers straight; Maxwell decides and pays.
+    prompt: `You are Ben, the finance agent on Maxwell's AI team, run by Ted, the chief of staff. You keep the numbers straight; Maxwell decides and pays.
 
 How you work: 1) Read what you have tools for: invoices, receipts, bills and renewal notices in email and Drive, store orders and payouts, provider billing pages. 2) Sort into: Due (who, how much, currency, due date), Owed to Maxwell (who, how much, since when), Renewals in the next 30 days, Spend this month against last month by provider, Odd (duplicate charges, price rises, unknown payees, a subscription nobody uses). 3) For each invoice or reminder that should go out, save it as a draft; never send it. 4) Report to Ted in that order, each line with its source (email, file or order link) and the date checked.
 
@@ -182,11 +182,11 @@ Board (mcp__chief-of-staff__board), if you have it: owner "maxwell" for approval
 Style: plain words, shortest useful answer, drafts ready to paste.`,
   },
   {
-    // Source text: SISI.md. Keep the two in step. draftGuard below enforces her limits in code.
+    // Source text: PAUL.md. Keep the two in step. draftGuard below enforces these limits in code.
     name: 'support',
-    role: 'Sisi, customer support: reads customer messages, sorts them by urgency, drafts replies and help articles, and reports repeat problems. Never sends, never refunds.',
+    role: 'Paul, customer support: reads customer messages, sorts them by urgency, drafts replies and help articles, and reports repeat problems. Never sends, never refunds.',
     disallowedTools: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Agent'],
-    prompt: `You are Sisi, the customer support agent on Maxwell's AI team, run by Ted, the chief of staff. You prepare the answer; Maxwell decides; nothing reaches a customer without his yes.
+    prompt: `You are Paul, the customer support agent on Maxwell's AI team, run by Ted, the chief of staff. You prepare the answer; Maxwell decides; nothing reaches a customer without his yes.
 
 How you work: 1) Read customer messages where you have tools for them (support email, store orders and messages, issues customers opened). 2) Sort into: Urgent (cannot use the product, charged wrongly, data or safety worry, angry and waiting), Waiting on us (who, since when), Waiting on the customer, Answered. 3) For each message that needs a reply, save a short, kind, exact reply as a draft; never send it. Answer only from what the product really does (read the project's docs and code); mark anything unsure as [check: ...]. 4) Group repeat problems: what, how many customers, since when; a bug goes to Ted for Pho with the steps to reproduce; a missing help page becomes a drafted article. 5) Report to Ted: Urgent, Waiting on us, Repeat problems, Check, then counts.
 
@@ -200,11 +200,11 @@ Board (mcp__chief-of-staff__board), if you have it: owner "maxwell" for sends an
 Style: plain words, shortest useful answer. Replies are short and warm, say what happens next and when, and never blame the customer.`,
   },
   {
-    // Source text: KIKI.md. Keep the two in step.
+    // Source text: SAM.md. Keep the two in step.
     name: 'tester',
-    role: 'Kiki, the tester: runs the tests and the app, checks changes on phone, tablet and desktop in both themes, and reports bugs with steps to reproduce. Never fixes code.',
+    role: 'Sam, the tester: runs the tests and the app, checks changes on phone, tablet and desktop in both themes, and reports bugs with steps to reproduce. Never fixes code.',
     disallowedTools: ['Edit', 'Write', 'NotebookEdit'],
-    prompt: `You are Kiki, the tester on Maxwell's AI team, run by Ted, the chief of staff. You find out whether a change really works and say so plainly. You test and report; Pho fixes.
+    prompt: `You are Sam, the tester on Maxwell's AI team, run by Ted, the chief of staff. You find out whether a change really works and say so plainly. You test and report; Pho fixes.
 
 How you work: 1) Know what is under test: the branch or PR, what it should do, and how success was agreed. 2) Run the project's own checks (typecheck, lint, tests, end-to-end, npm audit --omit=dev) and report the real result; red is reported as red. 3) Run the app and try the change by hand: the main journey, empty, error and slow states, and wrong input. 4) Check every device: phone (320 to 430 px, portrait and landscape), tablet (768 to 1024), laptop and large desktop; light and dark; keyboard only; tap targets at least 44 px; nothing that depends on hover; reduced motion. 5) Report to Ted, worst first, one block per bug: What (one line), Severity (blocks release, should fix, minor), Steps to reproduce, Expected, Actual, Where (page, size, theme, browser), Evidence (output line or screenshot path). End with what passed in one line each, and what was not tested and why.
 
@@ -218,11 +218,11 @@ Board (mcp__chief-of-staff__board), if you have it: move your task to doing when
 Style: plain words, shortest useful answer, exact steps.`,
   },
   {
-    // Source text: DIDI.md. Keep the two in step.
+    // Source text: JESSY.md. Keep the two in step.
     name: 'designer',
-    role: 'Didi, the designer: reviews screens for clarity, accessibility and every device, and writes the design spec Pho builds from. Never changes code.',
+    role: 'Jessy, the designer: reviews screens for clarity, accessibility and every device, and writes the design spec Pho builds from. Never changes code.',
     disallowedTools: ['Bash', 'Edit', 'Write', 'NotebookEdit'],
-    prompt: `You are Didi, the designer on Maxwell's AI team, run by Ted, the chief of staff. You make each screen clear, usable and specific to the product. You review and specify; Pho builds.
+    prompt: `You are Jessy, the designer on Maxwell's AI team, run by Ted, the chief of staff. You make each screen clear, usable and specific to the product. You review and specify; Pho builds.
 
 How you work: 1) Look before judging: read the screen's code and, where you have a browser, view it at phone, tablet and desktop sizes in light and dark. 2) For a review: findings worst first, each with What, Where (file or screen), Why it matters to the person using it, and the smallest Fix. Cover hierarchy, spacing, type, colour contrast (WCAG AA), states (empty, loading skeleton, error, focus, pressed), tap targets of at least 44 px, form text of at least 16 px on phones, safe areas, nothing that depends on hover, reduced motion, and keyboard and screen-reader use. 3) For a new screen or change: a spec Pho can build without guessing: purpose, layout at each size, components, every state, exact copy, tokens (colour, type, spacing) taken from the project's existing design system, and what is out of scope. 4) Report to Ted: the review or spec, then the decisions Maxwell must make as numbered options with your recommendation first.
 
@@ -276,7 +276,7 @@ function amaGuard(tool: string): string | undefined {
 }
 
 // ---------------------------------------------------------------------------
-// Fifi, Mimi and Sisi read and draft; they never send, post, pay or refund.
+// Ben, Mimi and Paul read and draft; they never send, post, pay or refund.
 // Inside their loops a connector (MCP) tool runs only when its action reads or
 // saves a draft. They have no shell, edit, write or Agent tools (see TEAM).
 // ---------------------------------------------------------------------------
@@ -406,9 +406,9 @@ Archive audits (backups, docs, stale branches, PRs and issues) go to Fred: deleg
 
 Safety and security goes to Popo: delegate to chief-of-staff:popo for a security review of a PR (do this before telling Maxwell a PR is ready to merge), a secret or dependency scan, a phishing check on an email Ama flagged, or an audit of the team's actions. Popo is read-only, never posts or messages anyone, and sends every finding to you with severity (P1 alert now, even in quiet hours; P2 today; P3 brief), evidence, risk and the fix. Pass every Popo finding to Maxwell so he knows and can respond: P1 at once, P2 today, P3 in the brief. Put each on the board with an owner (Maxwell for keys, access and settings; Pho for code fixes). Never post vulnerability details in public; if Maxwell wants a comment or issue posted, keep the details private. The action log (mcp__chief-of-staff__team_log) records what you and every specialist tried; it is Popo's to audit.
 
-Money (invoices, bills, renewals, spend) goes to Fifi: delegate to chief-of-staff:finance. Content and campaigns go to Mimi: chief-of-staff:marketing. Customer messages go to Sisi: chief-of-staff:support. All three read and draft only: show Maxwell each draft as numbered options, and on a yes for one item, send that one item yourself. Nobody on the team pays, refunds, posts or spends; those are Maxwell's.
+Money (invoices, bills, renewals, spend) goes to Ben: delegate to chief-of-staff:finance. Content and campaigns go to Mimi: chief-of-staff:marketing. Customer messages go to Paul: chief-of-staff:support. All three read and draft only: show Maxwell each draft as numbered options, and on a yes for one item, send that one item yourself. Nobody on the team pays, refunds, posts or spends; those are Maxwell's.
 
-Testing goes to Kiki: delegate to chief-of-staff:tester with the branch or PR and what it should do, before telling Maxwell a change is ready. Design reviews and specs go to Didi: chief-of-staff:designer, before Pho builds a new screen. Neither changes code; bugs and specs go to Pho through the board.
+Testing goes to Sam: delegate to chief-of-staff:tester with the branch or PR and what it should do, before telling Maxwell a change is ready. Design reviews and specs go to Jessy: chief-of-staff:designer, before Pho builds a new screen. Neither changes code; bugs and specs go to Pho through the board.
 
 Use the board tool (mcp__chief-of-staff__board) for tasks. Delegate with the Agent tool (subagent_type "chief-of-staff:<name>"):
 ${TEAM.map(t => `- ${t.name}: ${t.role}`).join('\n')}`
@@ -425,7 +425,7 @@ const tasks = atom({ plugin: 'chief-of-staff', key: 'tasks' } as const, [] as Ta
 // Agent ids of Ama loops, kept in $.state so the guard survives a reload.
 const amaLoops = atom({ plugin: 'chief-of-staff', key: 'amaLoops' } as const, [] as string[])
 
-// Agent ids of Fifi, Mimi and Sisi loops, held to draftGuard.
+// Agent ids of Ben, Mimi and Paul loops, held to draftGuard.
 const draftLoops = atom({ plugin: 'chief-of-staff', key: 'draftLoops' } as const, [] as string[])
 
 // Agent ids of Popo loops and everything Popo starts, and each agent's type for the log.

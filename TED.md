@@ -32,11 +32,11 @@ Ted routes the work, keeps the board and reports to Maxwell. Each specialist rep
 | **Fred**, archivist ([FRED.md](FRED.md)) | Audits backups, docs and stale work | `/fred-audit` | Read-only |
 | **Frank**, ops scout ([FRANK.md](FRANK.md)) | CI, live sites, watcher and digest facts, server health | `/frank-scan` | Read-only shell, enforced in code |
 | **Popo**, safety and security ([POPO.md](POPO.md)) | PR security reviews, leaked secrets, vulnerable dependencies, phishing checks, audits the team's actions against their briefs | `/popo-check`, or delegate a PR, email or question | Read-only, enforced in code; never posts or messages anyone; every finding comes to Ted |
-| **Fifi**, finance ([FIFI.md](FIFI.md)) | Invoices, bills, renewals, spend; drafts invoices and reminders | Delegate a period or a question | Reads and drafts only, enforced in code; never pays |
+| **Ben**, finance ([BEN.md](BEN.md)) | Invoices, bills, renewals, spend; drafts invoices and reminders | Delegate a period or a question | Reads and drafts only, enforced in code; never pays |
 | **Mimi**, marketing ([MIMI.md](MIMI.md)) | Content plans, drafts of posts, emails and page copy, results | Delegate a plan, a draft or a report | Reads and drafts only, enforced in code; never posts or spends |
-| **Sisi**, customer support ([SISI.md](SISI.md)) | Sorts customer messages, drafts replies and help articles, repeat problems | Delegate the window to look at | Reads and drafts only, enforced in code; never sends or refunds |
-| **Kiki**, tester ([KIKI.md](KIKI.md)) | Runs checks and the app on every device size, reports bugs | Delegate a branch or PR and what it should do | No edit or write tools; never fixes |
-| **Didi**, designer ([DIDI.md](DIDI.md)) | Design reviews and build-ready specs | Delegate a screen or a change | No edit, write or shell tools; never changes code |
+| **Paul**, customer support ([PAUL.md](PAUL.md)) | Sorts customer messages, drafts replies and help articles, repeat problems | Delegate the window to look at | Reads and drafts only, enforced in code; never sends or refunds |
+| **Sam**, tester ([SAM.md](SAM.md)) | Runs checks and the app on every device size, reports bugs | Delegate a branch or PR and what it should do | No edit or write tools; never fixes |
+| **Jessy**, designer ([JESSY.md](JESSY.md)) | Design reviews and build-ready specs | Delegate a screen or a change | No edit, write or shell tools; never changes code |
 | researcher | Short sourced answers | Delegate a question | Reads only |
 | writer | Drafts in Maxwell's voice | Delegate a draft | Never sends |
 

@@ -8,13 +8,13 @@ Maxwell's AI team, led by **Ted**, the chief of staff.
 - **Fred**, archivist: audits backups, docs and stale work across all projects and reports to Ted. Read-only. Run `/fred-audit`. [FRED.md](FRED.md)
 - **Frank**, operations scout: watches GitHub, live sites, watcher and digest facts and server health, and reports evidence, urgency, blockers and the next action to Ted. Read-only, enforced in code. Run `/frank-scan`. [FRANK.md](FRANK.md)
 - **Popo**, safety and security: reviews PRs for security problems, scans for leaked secrets and vulnerable dependencies, flags phishing and audits the team's actions against their briefs. Read-only, enforced in code; every finding goes to Ted. Run `/popo-check`. [POPO.md](POPO.md)
-- **Fifi**, finance: tracks invoices, bills, subscriptions and spend, and drafts invoices and reminders for Ted. Never pays, never sends; enforced in code. [FIFI.md](FIFI.md)
+- **Ben**, finance: tracks invoices, bills, subscriptions and spend, and drafts invoices and reminders for Ted. Never pays, never sends; enforced in code. [BEN.md](BEN.md)
 - **Mimi**, marketing: plans content and campaigns and drafts posts, emails and page copy. Never posts, sends or spends; enforced in code. [MIMI.md](MIMI.md)
-- **Sisi**, customer support: sorts customer messages, drafts replies and help articles, reports repeat problems. Never sends, never refunds; enforced in code. [SISI.md](SISI.md)
-- **Kiki**, tester: runs the checks and the app on every device size and reports bugs with steps to reproduce. Never fixes code. [KIKI.md](KIKI.md)
-- **Didi**, designer: reviews screens and writes the design spec Pho builds from. Never changes code. [DIDI.md](DIDI.md)
+- **Paul**, customer support: sorts customer messages, drafts replies and help articles, reports repeat problems. Never sends, never refunds; enforced in code. [PAUL.md](PAUL.md)
+- **Sam**, tester: runs the checks and the app on every device size and reports bugs with steps to reproduce. Never fixes code. [SAM.md](SAM.md)
+- **Jessy**, designer: reviews screens and writes the design spec Pho builds from. Never changes code. [JESSY.md](JESSY.md)
 
-- `mod/`: Ted inside Claude (a Claude Code mod). Task board panel, `/ted-brief`, `/ted-git`, `/ted-triage`, `/ted-wrap`, `/fred-audit`, `/frank-scan`, `/popo-check`, a team action log, and specialists (researcher, writer, Pho, Ama, Fred, Frank, Popo, Fifi, Mimi, Sisi, Kiki, Didi) Ted can delegate to.
+- `mod/`: Ted inside Claude (a Claude Code mod). Task board panel, `/ted-brief`, `/ted-git`, `/ted-triage`, `/ted-wrap`, `/fred-audit`, `/frank-scan`, `/popo-check`, a team action log, and specialists (researcher, writer, Pho, Ama, Fred, Frank, Popo, Ben, Mimi, Paul, Sam, Jessy) Ted can delegate to.
 - `service/`: Ted always on. A small server that messages Maxwell, takes calls, and sends the 07:00 brief and 18:00 wrap. See `service/README.md` to deploy.
 
 Adding a team member: add an entry to `TEAM` in `mod/hooks/register.tsx`.
