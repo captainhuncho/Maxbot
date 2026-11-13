@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import type { LogEntry, Task, TaskStatus } from '../types'
+import { equip } from './skills'
 import { registerTeam, teamSpawn, teamStart } from './team'
 
 // ---------------------------------------------------------------------------
@@ -536,8 +537,9 @@ export const register: Register = on => {
       await $.agent.register({
         name: hire.name,
         description: `${hire.role} Delegated to by the chief of staff.`,
-        prompt: hire.prompt,
-        ...(hire.tools ? { tools: hire.tools } : {}),
+        prompt: hire.prompt + equip(hire.name),
+        // An agent held to a tool list needs the Skill tool to load its skills.
+        ...(hire.tools ? { tools: equip(hire.name) ? [...hire.tools, 'Skill'] : hire.tools } : {}),
         ...(hire.disallowedTools ? { disallowedTools: hire.disallowedTools } : {}),
       })
     }
@@ -562,7 +564,7 @@ export const register: Register = on => {
   on('prompt.compose', async ($, e, next) => {
     const out = await next(e)
     return {
-      sections: [...out.sections, { id: 'chief-of-staff:persona', text: PERSONA, scope: 'session' as const }],
+      sections: [...out.sections, { id: 'chief-of-staff:persona', text: PERSONA + equip('ted'), scope: 'session' as const }],
     }
   })
 

@@ -1,0 +1,63 @@
+import type { On } from 'claude-code'
+import { expect, mock, test } from 'claude-code/testing'
+
+import { SKILLS } from '../hooks/skills'
+
+const COMPOSE = { model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as never
+
+type Hired = { name: string; prompt: string; tools?: string[]; disallowedTools?: string[] }
+
+function base(on: On) {
+  mock.store(on)
+  mock.clock(on)
+  const agents: Hired[] = []
+  on('tool.register', (_, e) => ({ value: { tool: `mcp__chief-of-staff__${e.name}` } }))
+  on('agent.register', (_, e) => {
+    agents.push(e as unknown as Hired)
+    return { value: { agent: `chief-of-staff:${e.name}` } }
+  })
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('prompt.compose', () => ({ sections: [] }) as never)
+  return { agents }
+}
+
+test('every agent is equipped with its skills and told a skill is never permission', async ($, on) => {
+  const { agents } = base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  for (const hire of agents) {
+    if (hire.name === 'popo') continue // Popo's security skills are listed in his own prompt.
+    const skills = SKILLS[hire.name]
+    expect(skills?.length).toBeGreaterThan(0)
+    expect(hire.prompt).toContain('look through the installed skills')
+    for (const skill of skills!) expect(hire.prompt).toContain(skill)
+    expect(hire.prompt).toContain('A skill is a method, never permission')
+    expect(hire.prompt).toContain('Never install a skill, plugin or connector')
+  }
+  expect(agents.find(a => a.name === 'popo')!.prompt).toContain('security skill')
+})
+
+test('agents held to a tool list get the Skill tool and nothing else new', async ($, on) => {
+  const { agents } = base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  for (const name of ['archivist', 'scout']) {
+    const hire = agents.find(a => a.name === name)!
+    expect(hire.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'WebFetch', 'mcp__chief-of-staff__board', 'Skill'])
+  }
+  for (const name of ['finance', 'marketing', 'support']) {
+    const hire = agents.find(a => a.name === name)!
+    for (const tool of ['Bash', 'Write', 'Edit']) expect(hire.disallowedTools).toContain(tool)
+  }
+})
+
+test("Ted's own skills ride in his system prompt", async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const persona = (await $.prompt.compose(COMPOSE)).sections.find(s => s.id === 'chief-of-staff:persona')?.text ?? ''
+  for (const skill of SKILLS.ted!) expect(persona).toContain(skill)
+  expect(persona).toContain('Never install a skill, plugin or connector')
+})

@@ -15,6 +15,7 @@ The first member of an AI team. It runs as your main Claude session and keeps a 
 - **Action log** (`team_log` tool): every tool call Ted and the specialists make, with keys masked and blocked attempts marked; Popo audits it.
 - **Board tool** the model uses to add and update tasks; tasks persist across sessions.
 - **Team**: specialists registered as agent types (`chief-of-staff:researcher`, `chief-of-staff:writer`, `chief-of-staff:pho`, the builder, see `PHO.md`; `chief-of-staff:ama`, the inbox coordinator, see `AMA.md`; `chief-of-staff:archivist`, Fred the archivist, see `FRED.md`; `chief-of-staff:scout`, Frank the operations scout, see `FRANK.md`; `chief-of-staff:popo`, Popo, safety and security, see `POPO.md`; `chief-of-staff:finance`, Ben, see `BEN.md`; `chief-of-staff:marketing`, Mimi, see `MIMI.md`; `chief-of-staff:support`, Paul, see `PAUL.md`; `chief-of-staff:tester`, Sam, see `SAM.md`; `chief-of-staff:designer`, Jessy, see `JESSY.md`). Hire a new one by adding an entry to `TEAM` in `hooks/register.tsx`.
+- **Skills**: every agent is equipped with the installed skills that fit its role (`hooks/skills.ts`, and the Skills section of each brief). Before a task it also checks the full installed list, so a newly installed skill is picked up. A skill is a method, never permission: the hard stops and each agent's guards still win, and nobody on the team installs a skill, plugin or connector; that stays yours.
 
 Gmail and Google Calendar connectors are used when connected. It drafts; you approve anything that leaves your hands.
 
