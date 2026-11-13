@@ -1,4 +1,5 @@
 export type LogEntry = { at: string; who: string; tool: string; detail: string; outcome: string }
+export type Lesson = { id: string; text: string; at: string }
 export type MemberActivity = { status: 'working' | 'idle'; at: string; since?: string; task?: string; preview?: string }
 export type TaskStatus = 'todo' | 'doing' | 'waiting' | 'done'
 export type Task = {
@@ -21,6 +22,7 @@ declare module 'claude-code' {
       popoLoops: string[]
       agentTypes: Record<string, string>
       teamLog: LogEntry[]
+      lessons: Record<string, Lesson[]>
       teamActivity: Record<string, MemberActivity>
       teamRuns: Record<string, string>
       teamOpen: string

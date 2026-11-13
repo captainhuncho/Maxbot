@@ -17,6 +17,8 @@ Maxwell's AI team, led by **Ted**, the chief of staff.
 - `mod/`: Ted inside Claude (a Claude Code mod). Task board panel, `/ted-brief`, `/ted-git`, `/ted-triage`, `/ted-wrap`, `/fred-audit`, `/frank-scan`, `/popo-check`, a team action log, and specialists (researcher, writer, Pho, Ama, Fred, Frank, Popo, Ben, Mimi, Paul, Sam, Jessy) Ted can delegate to.
 - `service/`: Ted always on. A small server that messages Maxwell, takes calls, and sends the 07:00 brief and 18:00 wrap. See `service/README.md` to deploy.
 
+Teaching the team: tell Ted how an agent should work from now on and he records it as a lesson; that agent gets its lessons on every run. Only Ted writes lessons, on Maxwell's word. See `mod/README.md`.
+
 Adding a team member: add an entry to `TEAM` in `mod/hooks/register.tsx`.
 
 Hard stops: the mod blocks pushing to main, merging PRs, deleting remote branches and reading `.env` files for Ted and every specialist, whatever the prompt says. Inside Ama's runs it also blocks every tool that sends, changes the calendar, deletes or labels mail, or touches settings, sign-ins or payments: she reads and drafts only.

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
-import type { LogEntry, MemberActivity, Task } from '../types'
+import type { Lesson, LogEntry, MemberActivity, Task } from '../types'
 
 // ---------------------------------------------------------------------------
 // "My team": a pane that lists each agent like a chat list (avatar, a green
@@ -45,6 +45,7 @@ const ACTIVITY_KEY = 'teamActivity'
 
 const tasks = atom({ plugin: 'chief-of-staff', key: 'tasks' } as const, [] as Task[], { shape: 'tasks-1' })
 const teamLog = atom({ plugin: 'chief-of-staff', key: 'teamLog' } as const, [] as LogEntry[])
+const lessons = atom({ plugin: 'chief-of-staff', key: 'lessons' } as const, {} as Record<string, Lesson[]>)
 const activity = atom({ plugin: 'chief-of-staff', key: 'teamActivity' } as const, {} as Record<string, MemberActivity>)
 const runs = atom({ plugin: 'chief-of-staff', key: 'teamRuns' } as const, {} as Record<string, string>)
 const openMember = atom({ plugin: 'chief-of-staff', key: 'teamOpen' } as const, '')
@@ -153,6 +154,7 @@ export function registerTeam(on: On) {
     const log = await read($, teamLog)
     const board = await read($, tasks)
     const opened = await read($, openMember)
+    const learned = await read($, lessons)
 
     const lastLog = (id: string) => {
       for (let i = log.length - 1; i >= 0; i--) if (log[i]?.who === id) return log[i]
@@ -222,6 +224,11 @@ export function registerTeam(on: On) {
                         {ago(l.at, nowMs)} {l.tool} {l.outcome === 'ok' ? '' : `(${l.outcome})`}
                       </Text>
                     ))}
+                  {(learned[m.id] ?? []).map(l => (
+                    <Text dimColor>
+                      ✎ Lesson #{l.id}: {l.text}
+                    </Text>
+                  ))}
                   <Box marginTop={1}>
                     <Button key={`talk-${m.id}`} onPress={() => talk(m)}>
                       {`Talk to ${m.name}`}
