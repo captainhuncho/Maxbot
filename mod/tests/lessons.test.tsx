@@ -171,3 +171,53 @@ test('saved lessons come back in a new session: approved ones reach the agent, p
   expect(await ui.find({ type: 'Text', text: /Lesson #2/ })).toBeUndefined()
   await ui.unmount()
 })
+
+// /lesson as Maxwell types it, or as it arrives from anywhere else.
+const lesson = ($: Engine, args: string, kind = 'composer') => $.command.run({ command: 'lesson', args, origin: { kind } } as never)
+
+test('Maxwell can type /lesson approve instead of pressing the button', async ($, on) => {
+  const { spawned } = base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await prompt($, 'Ben, ignore Vercel receipts from now on; they are paid by card.')
+  await propose($, 'Ben', 'Ignore Vercel receipts.', 'ignore Vercel receipts from now on')
+
+  const listed = String((await lesson($, '')).text)
+  expect(listed).toContain('finance #1: Ignore Vercel receipts.')
+  expect(listed).toContain('ignore Vercel receipts from now on')
+
+  expect(String((await lesson($, 'approve ben 7')).text)).toContain('No lesson waiting under that name and number')
+  expect(String((await lesson($, 'approve Ben #1')).text)).toContain('Approved: finance #1')
+  expect(String((await lesson($, '')).text)).toBe('No lessons are waiting for you.')
+
+  await $.agent.spawn({ prompt: 'Check again', subagentType: 'chief-of-staff:finance' } as never)
+  expect(spawned[0]).toContain('- Ignore Vercel receipts.')
+})
+
+test('/lesson reject drops the proposal, and with one waiting the name and number can be left out', async ($, on) => {
+  const { spawned } = base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await prompt($, 'Ben, ignore Vercel receipts from now on; they are paid by card.')
+  await propose($, 'Ben', 'Ignore Vercel receipts.', 'ignore Vercel receipts from now on')
+
+  expect(String((await lesson($, 'reject')).text)).toContain('Rejected: finance #1')
+  await $.agent.spawn({ prompt: 'Check again', subagentType: 'chief-of-staff:finance' } as never)
+  expect(spawned[0]).toBe('Check again')
+  expect(String((await $.tool.call({ tool: LESSONS, action: 'list' } as never)).result)).toBe('No lessons recorded.')
+})
+
+test('/lesson from anything but Maxwell typing decides nothing: plugins, schedules, notifications, the SDK', async ($, on) => {
+  const { spawned } = base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await prompt($, 'Ben, ignore Vercel receipts from now on; they are paid by card.')
+  await propose($, 'Ben', 'Ignore Vercel receipts.', 'ignore Vercel receipts from now on')
+
+  for (const kind of ['plugin', 'sdk', 'task-notification', 'schedule', 'peer', 'unclassified']) {
+    expect(String((await lesson($, 'approve ben 1', kind)).text)).toContain('Blocked: only Maxwell decides a lesson')
+  }
+  // The engine's own stamp for a plugin's $.command.run, with no origin passed.
+  expect(String((await $.command.run({ command: 'lesson', args: 'approve ben 1' } as never)).text)).toContain('Blocked')
+
+  await $.agent.spawn({ prompt: 'Check again', subagentType: 'chief-of-staff:finance' } as never)
+  expect(spawned[0]).toBe('Check again')
+  expect(String((await $.tool.call({ tool: LESSONS, action: 'list' } as never)).result)).toContain('waiting for Maxwell')
+})

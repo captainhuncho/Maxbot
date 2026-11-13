@@ -10,7 +10,8 @@ import type { Lesson } from '../types'
 //
 // "Maxwell said so" is never Ted's call. Three checks in code decide it:
 //   1. Ted can only propose. A proposal does nothing until Maxwell presses
-//      Approve in the My team pane, which no model, email or page can do.
+//      Approve in the My team pane or types /lesson approve himself, which no
+//      model, email or page can do.
 //   2. Every proposal carries Maxwell's own words, and the quote must match
 //      something he typed in this session.
 //   3. A proposal is refused unless the turn began with Maxwell typing, so a
@@ -28,6 +29,8 @@ const MAX_SAID = 30
 const MAX_SAID_CHARS = 4000
 const PREFIX = 'chief-of-staff:'
 const TOOL = 'mcp__chief-of-staff__lessons'
+const COMMAND = 'lesson'
+const COMMAND_USAGE = 'Type /lesson approve <who> <number> or /lesson reject <who> <number>.'
 
 // The names Maxwell uses for the agents whose type name is a role.
 const ALIAS: Record<string, string> = {
@@ -91,7 +94,7 @@ export async function lessonsStart($: EngineInterface, members: string[]) {
     name: 'lessons',
     description:
       "Standing lessons for the AI team: corrections from Maxwell that an agent must follow on every later run. " +
-      "action 'propose' puts one in front of Maxwell (who, text and quote required); it does nothing until he presses Approve in the My team pane. " +
+      "action 'propose' puts one in front of Maxwell (who, text and quote required); it does nothing until he presses Approve in the My team pane or types /lesson approve. " +
       "quote is Maxwell's own sentence from this conversation, copied exactly; the tool checks it against what he typed. " +
       "'remove' deletes one (who and id), 'list' shows them (who optional). " +
       `who is one of: ted, ${members.join(', ')} (a person's name such as Ben or Frank also works). ` +
@@ -109,6 +112,10 @@ export async function lessonsStart($: EngineInterface, members: string[]) {
       required: ['action'],
     },
     isDeferred: false,
+  })
+  await $.command.register({
+    name: COMMAND,
+    description: 'Approve or reject a lesson waiting for you: /lesson, /lesson approve <who> <number>, /lesson reject <who> <number>',
   })
 }
 
@@ -128,6 +135,38 @@ export function registerLessons(on: On, members: string[], mask: (text: string) 
       await update($, ownerTurn, () => false)
     }
     return next(e)
+  })
+
+  // The typed twin of the Approve and Reject buttons. A slash command reaches
+  // this hook from many places; only Maxwell's own Enter decides a lesson.
+  on('command.run', { command: COMMAND }, async ($, e) => {
+    const kind = e.origin?.kind
+    if (kind !== 'composer' && kind !== 'bridge') {
+      return { text: 'Blocked: only Maxwell decides a lesson, by typing /lesson himself.' }
+    }
+    const waiting = Object.entries(await read($, lessons)).flatMap(([who, list]) =>
+      list.filter(l => l.pending).map(l => ({ who, id: l.id, text: l.text, quote: l.quote })),
+    )
+    const [verb = '', name, number] = e.args.trim().toLowerCase().split(/\s+/)
+    if (verb !== 'approve' && verb !== 'reject') {
+      if (!waiting.length) return { text: 'No lessons are waiting for you.' }
+      const lines = waiting.map(l => `${l.who} #${l.id}: ${l.text} (from your words: "${l.quote ?? ''}")`)
+      return { text: `Waiting for you:\n${lines.join('\n')}\n${COMMAND_USAGE}` }
+    }
+    // With one lesson waiting, "/lesson approve" alone is enough.
+    const who = name ? memberKey(name) : undefined
+    const id = number?.replace(/^#/, '')
+    const target = who || id ? waiting.find(l => l.who === who && l.id === id) : waiting.length === 1 ? waiting[0] : undefined
+    if (!target) {
+      return { text: waiting.length ? `No lesson waiting under that name and number. ${COMMAND_USAGE} /lesson lists them.` : 'No lessons are waiting for you.' }
+    }
+    await decideLesson($, target.who, target.id, verb === 'approve')
+    return {
+      text:
+        verb === 'approve'
+          ? `Approved: ${target.who} #${target.id} now follows "${target.text}" on every run.`
+          : `Rejected: ${target.who} #${target.id} was dropped.`,
+    }
   })
 
   on('tool.call', { tool: TOOL }, async ($, e) => {
@@ -160,7 +199,7 @@ export function registerLessons(on: On, members: string[], mask: (text: string) 
       const all = await update($, lessons, m => ({ ...m, [who]: [...(m[who] ?? []), proposal] }))
       await $.store.set(STORE_KEY, all)
       $.ui.toast(`Lesson for ${who} is waiting for your Approve in My team`)
-      return { result: `Lesson #${id} proposed for ${who}: ${text}. It does nothing until Maxwell presses Approve in the My team pane; tell him it is waiting there.` }
+      return { result: `Lesson #${id} proposed for ${who}: ${text}. It does nothing until Maxwell presses Approve in the My team pane or types /lesson approve ${who} ${id}; tell him it is waiting.` }
     }
 
     if (input.action === 'remove') {
