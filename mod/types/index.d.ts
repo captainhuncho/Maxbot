@@ -1,3 +1,4 @@
+export type LogEntry = { at: string; who: string; tool: string; detail: string; outcome: string }
 export type TaskStatus = 'todo' | 'doing' | 'waiting' | 'done'
 export type Task = {
   id: string
@@ -12,6 +13,12 @@ export type Task = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'chief-of-staff': { tasks: Shaped<Task[]>; amaLoops: string[] }
+    'chief-of-staff': {
+      tasks: Shaped<Task[]>
+      amaLoops: string[]
+      popoLoops: string[]
+      agentTypes: Record<string, string>
+      teamLog: LogEntry[]
+    }
   }
 }
