@@ -33,7 +33,7 @@ function load(): Data {
   }
 }
 
-let data = load()
+const data = load()
 
 function save() {
   const tmp = `${file}.tmp`

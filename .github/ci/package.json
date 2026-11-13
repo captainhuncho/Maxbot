@@ -1,0 +1,8 @@
+{
+  "name": "maxbot-ci-tools",
+  "private": true,
+  "description": "Tools the CI workflow installs, pinned with a lockfile. The mod's checks need the Claude Code CLI (plugin validate and plugin test). They run offline and need no API key.",
+  "devDependencies": {
+    "@anthropic-ai/claude-code": "2.1.323"
+  }
+}
