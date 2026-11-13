@@ -1,0 +1,11 @@
+{
+  "name": "maxbot",
+  "owner": { "name": "captainhuncho" },
+  "plugins": [
+    {
+      "name": "chief-of-staff",
+      "source": "./mod",
+      "description": "Ted and the team: task board, morning brief, inbox triage and the specialists Ted delegates to."
+    }
+  ]
+}
