@@ -2,12 +2,15 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-type Hired = { name: string; tools?: string[]; disallowedTools?: string[] }
+type Hired = { name: string; prompt: string; tools?: string[]; disallowedTools?: string[] }
+
+const COMPOSE = { model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as never
 
 function base(on: On) {
   mock.store(on)
   mock.clock(on)
   const agents: Hired[] = []
+  const prompts: string[] = []
   let n = 0
   on('tool.register', (_, e) => ({ value: { tool: `mcp__chief-of-staff__${e.name}` } }))
   on('agent.register', (_, e) => {
@@ -19,9 +22,13 @@ function base(on: On) {
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('agent.list', () => ({ value: [] }))
-  on('agent.spawn', () => ({ model: 'sonnet', agentId: `a${++n}` }))
+  on('prompt.compose', () => ({ sections: [] }) as never)
+  on('agent.spawn', (_, e) => {
+    prompts.push(e.prompt)
+    return { model: 'sonnet', agentId: `a${++n}` }
+  })
   on('tool.call', () => ({ result: 'ran' }) as never)
-  return { agents }
+  return { agents, prompts }
 }
 
 // Starts an agent and answers its id, or the refusal.
@@ -127,4 +134,24 @@ test('one run may start at most five helpers, helpers of helpers included; Ted i
   const fred = await spawn($, 'chief-of-staff:archivist')
   expect(await spawn($, 'general-purpose', fred)).not.toContain('denied')
   for (let i = 0; i < 8; i++) expect(await spawn($, 'chief-of-staff:researcher')).not.toContain('denied')
+})
+
+test('everyone is told to answer the GateGuard question and retry, and never to retry a Blocked refusal', async ($, on) => {
+  const { agents, prompts } = base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  expect(agents.length).toBeGreaterThan(10)
+  for (const hire of agents) {
+    expect(hire.prompt).toContain('Fact-Forcing Gate')
+    expect(hire.prompt).toContain('never retry it or work around it')
+  }
+  const persona = (await $.prompt.compose(COMPOSE)).sections.find(s => s.id === 'chief-of-staff:persona')?.text ?? ''
+  expect(persona).toContain('Fact-Forcing Gate')
+
+  // A helper of any type gets the line with its task; an agent Ted starts has it in its own prompt already.
+  const frank = await spawn($, 'chief-of-staff:scout')
+  await spawn($, 'general-purpose', frank)
+  expect(prompts[0]).toBe('Do it')
+  expect(prompts[1]).toContain('Fact-Forcing Gate')
+  expect(prompts[1]).toContain('Do it')
 })

@@ -378,6 +378,13 @@ function popoShell(command: string): string | undefined {
 // and Frank's shell blocks. Ted's own delegations are not helpers.
 // ---------------------------------------------------------------------------
 const MAX_HELPERS = 5
+
+// Maxwell's GateGuard hook stops the first shell command of a session and asks for facts.
+// It is a question, not a refusal, so the team answers it and carries on.
+const GATE =
+  'If a tool call is stopped by a Fact-Forcing Gate (GateGuard) message asking you to present facts, that is a question, not a refusal: ' +
+  'state the facts it asks for in one or two lines, then retry the same call once. ' +
+  'A message that starts with "Blocked:" is a refusal: never retry it or work around it.'
 const READ_TYPES = new Set(['chief-of-staff:archivist', 'chief-of-staff:scout'])
 const BANS: Record<string, string[]> = Object.fromEntries(TEAM.map(t => [`chief-of-staff:${t.name}`, t.disallowedTools ?? []]))
 
@@ -580,7 +587,7 @@ export const register: Register = on => {
       await $.agent.register({
         name: hire.name,
         description: `${hire.role} Delegated to by the chief of staff.`,
-        prompt: hire.prompt + equip(hire.name),
+        prompt: `${hire.prompt}\n\n${GATE}${equip(hire.name)}`,
         // An agent held to a tool list needs the Skill tool to load its skills.
         ...(hire.tools ? { tools: equip(hire.name) ? [...hire.tools, 'Skill'] : hire.tools } : {}),
         ...(hire.disallowedTools ? { disallowedTools: hire.disallowedTools } : {}),
@@ -611,7 +618,7 @@ export const register: Register = on => {
     return {
       sections: [
         ...out.sections,
-        { id: 'chief-of-staff:persona', text: PERSONA + equip('ted'), scope: 'session' as const },
+        { id: 'chief-of-staff:persona', text: `${PERSONA}\n\n${GATE}${equip('ted')}`, scope: 'session' as const },
         ...(learned ? [{ id: 'chief-of-staff:lessons', text: learned, scope: 'session' as const }] : []),
       ],
     }
@@ -656,7 +663,9 @@ export const register: Register = on => {
     }
     // The agent's standing lessons go in front of its task on every run.
     const learned = await lessonsFor($, e.subagentType)
-    const out = await next(learned ? { ...e, prompt: `${learned}\n\n${e.prompt}` } : e)
+    // A helper may be any agent type, so it is told about the gate with its task.
+    const front = [learned, parent ? GATE : ''].filter(Boolean).join('\n\n')
+    const out = await next(front ? { ...e, prompt: `${front}\n\n${e.prompt}` } : e)
     const id = 'agentId' in out ? out.agentId : undefined
     await teamSpawn($, e.subagentType, id, e.description || e.prompt)
     if (!id) {
