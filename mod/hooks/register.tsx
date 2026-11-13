@@ -267,7 +267,8 @@ const AMA_TYPE = 'chief-of-staff:ama'
 const AMA_DENY =
   /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|filter|vacation|auth|login|token|password|secret|payment|billing|invoice|charge/i
 const AMA_ALLOW = /^(search|list|get|read|fetch|find|query|suggest)([_-]|$)|^(create|update)[_-]draft$/i
-const AMA_LOCAL = new Set(['Read', 'Grep', 'Glob', 'TodoWrite', 'ToolSearch', 'mcp__chief-of-staff__board'])
+// Skill only loads a method's text; every call she makes after it still passes this guard.
+const AMA_LOCAL = new Set(['Read', 'Grep', 'Glob', 'TodoWrite', 'ToolSearch', 'Skill', 'mcp__chief-of-staff__board'])
 
 function amaGuard(tool: string): string | undefined {
   if (AMA_LOCAL.has(tool)) return undefined

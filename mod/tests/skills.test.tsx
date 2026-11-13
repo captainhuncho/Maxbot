@@ -21,6 +21,8 @@ function base(on: On) {
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('prompt.compose', () => ({ sections: [] }) as never)
+  on('agent.spawn', (_, e) => ({ model: 'sonnet', agentId: `${e.subagentType}-1` }) as never)
+  on('tool.call', () => ({ result: 'ran' }) as never)
   return { agents }
 }
 
@@ -60,4 +62,17 @@ test("Ted's own skills ride in his system prompt", async ($, on) => {
   const persona = (await $.prompt.compose(COMPOSE)).sections.find(s => s.id === 'chief-of-staff:persona')?.text ?? ''
   for (const skill of SKILLS.ted!) expect(persona).toContain(skill)
   expect(persona).toContain('Never install a skill, plugin or connector')
+})
+
+test('Ama can load a skill, and a skill does not let her send', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.agent.spawn({ prompt: 'Triage', subagentType: 'chief-of-staff:ama' } as never)
+
+  const loaded = await $.tool.call({ tool: 'Skill', skill: 'gws-gmail', agentId: 'chief-of-staff:ama-1' } as never)
+  expect(loaded.deny).toBeUndefined()
+  const sent = await $.tool.call({ tool: 'mcp__gmail__send_message', agentId: 'chief-of-staff:ama-1' } as never)
+  expect(String(sent.deny)).toContain('Ama reads and drafts only')
+  const shell = await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'chief-of-staff:ama-1' } as never)
+  expect(String(shell.deny)).toContain('Ama reads and drafts only')
 })
