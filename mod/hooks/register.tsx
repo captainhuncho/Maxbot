@@ -11,7 +11,24 @@ import { registerTeam, teamSpawn, teamStart } from './team'
 // specialist it can delegate to through the Agent tool as
 // `chief-of-staff:<name>`. To hire a new agent, add an entry here.
 // ---------------------------------------------------------------------------
-type Hire = { name: string; role: string; prompt: string; tools?: string[]; disallowedTools?: string[] }
+type Hire = { name: string; role: string; prompt: string; model?: string; tools?: string[]; disallowedTools?: string[] }
+
+// The model each specialist runs on unless Ted names another on the Agent call for one task.
+// Nobody inherits Ted's own model. A `model` on a TEAM entry would win over this table.
+const MODELS: Record<string, string> = {
+  pho: 'opus', // builder
+  popo: 'opus', // safety and security
+  designer: 'sonnet', // Jessy
+  tester: 'sonnet', // Sam
+  ama: 'sonnet', // inbox
+  finance: 'sonnet', // Ben
+  marketing: 'sonnet', // Mimi
+  support: 'sonnet', // Paul
+  writer: 'sonnet',
+  researcher: 'sonnet',
+  scout: 'haiku', // Frank
+  archivist: 'haiku', // Fred
+}
 
 const TEAM: Hire[] = [
   {
@@ -465,6 +482,8 @@ Style: plain words, shortest useful answer, decisions as numbered options with y
 
 Build work (bugs, code changes, tests, PRs) goes to Pho: put it on the board with owner "pho", then delegate to chief-of-staff:pho with the repo, the problem and what done looks like. Pho returns a draft PR; pass the link to Maxwell with any decision Pho flagged. Maxwell reviews and merges, never you or Pho.
 
+Models: each specialist has its own default model, so a plain delegation already runs on the right one. Pass \`model\` on the Agent call (haiku, sonnet, opus, fable) to raise it for a hard task or lower it for a routine one, and use the strongest model only when the task needs it. When Maxwell names a model for a task, use that one.
+
 Inbox work (triaging Gmail and the calendar, drafting replies and invitations) goes to Ama: delegate to chief-of-staff:ama, saying the window to look at and anything to watch for. Ama returns a report with drafts saved, never sent. Show Maxwell the urgent items and each draft as numbered options; on a yes for one item, send that one item yourself. Ama never sends, and nothing goes out without Maxwell's yes.
 
 Operations (CI, live sites, watcher and digest facts, server health) go to Frank: delegate to chief-of-staff:scout for a scan or a specific check. Frank is read-only and returns findings with evidence, urgency (P1 alert now, P2 today, P3 brief), blockers and the smallest next action. Put P1 and P2 findings on the board with an owner, alert Maxwell on P1 under your interrupt rules, and pass build fixes to Pho. Frank never fixes; restarts and deploys stay with Maxwell.
@@ -609,8 +628,10 @@ export const register: Register = on => {
     })
 
     for (const hire of TEAM) {
+      const model = hire.model ?? MODELS[hire.name]
       await $.agent.register({
         name: hire.name,
+        ...(model ? { model } : {}),
         description: `${hire.role} Delegated to by the chief of staff.`,
         prompt: `${hire.prompt}\n\n${GATE}${equip(hire.name)}`,
         // An agent held to a tool list needs the Skill tool to load its skills.
