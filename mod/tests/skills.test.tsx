@@ -42,13 +42,13 @@ test('every agent is equipped with its skills and told a skill is never permissi
   expect(agents.find(a => a.name === 'popo')!.prompt).toContain('security skill')
 })
 
-test('agents held to a tool list get the Skill tool and nothing else new', async ($, on) => {
+test('agents held to a tool list get the Skill tool', async ($, on) => {
   const { agents } = base(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   for (const name of ['archivist', 'scout']) {
     const hire = agents.find(a => a.name === name)!
-    expect(hire.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'WebFetch', 'mcp__chief-of-staff__board', 'Skill'])
+    expect(hire.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'WebFetch', 'Agent', 'mcp__chief-of-staff__board', 'Skill'])
   }
   for (const name of ['finance', 'marketing', 'support']) {
     const hire = agents.find(a => a.name === name)!
