@@ -23,4 +23,4 @@ CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to main
 - `service/`: `npm ci`, then `npm run typecheck`, `npm run lint` and `npm test`.
 - `mod/`: `claude plugin validate mod` and `claude plugin test mod` from the repo root. A full `tsc` of the mod needs the API types Claude Code lays in `mod/.claude-plugin/types/` when it loads the mod, so run it locally (`npx tsc -p mod`) after loading the mod once; CI can't, because those types only exist inside a running session.
 
-Every action in the workflow is pinned to a commit SHA; Dependabot (`.github/dependabot.yml`) proposes updates weekly.
+Every action in the workflow is pinned to a commit SHA; Dependabot (`.github/dependabot.yml`) proposes weekly updates for the actions, the service's npm packages and the CI's Claude Code pin.
