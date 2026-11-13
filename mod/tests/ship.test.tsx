@@ -29,15 +29,43 @@ const MERGE = 'gh pr merge 31 --merge'
 test('Ted may merge a numbered PR in the turn Maxwell started with "ship it"', async ($, on) => {
   base(on)
   await start($)
-  await prompt($, 'ship it')
-
-  for (const command of [
-    MERGE,
-    'gh pr merge 31 --merge --repo captainhuncho/Maxbot',
-    'gh pr merge 31 -R captainhuncho/Maxbot --merge',
-    `cd "/repo" && ${MERGE} 2>&1 | tail -1`,
-  ]) {
+  for (const command of [MERGE, ` ${MERGE} `, 'gh pr merge 31 --merge --repo captainhuncho/Maxbot', 'gh pr merge 31 -R captainhuncho/Maxbot --merge']) {
+    await prompt($, 'ship it')
     expect((await bash($, command)).deny).toBeUndefined()
+  }
+})
+
+test('one "ship it" covers one merge: a second merge in the same turn is refused', async ($, on) => {
+  base(on)
+  await start($)
+  await prompt($, 'ship it')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  expect(String((await bash($, 'gh pr merge 32 --merge')).deny)).toContain('Blocked')
+})
+
+test('the merge must be the whole command: nothing beside it can change what it does', async ($, on) => {
+  base(on)
+  await start($)
+  for (const command of [
+    `cd "/repo" && ${MERGE}`,
+    `${MERGE} 2>&1 | tail -1`,
+    `${MERGE} 2>&1`,
+    `gh() { command gh "$@" --admin; }\n${MERGE}`,
+    `export GH_REPO=someone/else; ${MERGE}`,
+    `GH_REPO=someone/else ${MERGE}`,
+    `PATH=/tmp/x:$PATH\n${MERGE}`,
+    `( ${MERGE} )`,
+    `${MERGE} &`,
+    `${MERGE} > out.txt`,
+    'gh pr merge 31 --mer2>&1ge',
+    'gh pr merge 31\n--merge',
+    'gh pr merge 31 --merge\n--admin',
+    `command ${MERGE}`,
+    `env ${MERGE}`,
+  ]) {
+    await prompt($, 'ship it')
+    expect(String((await bash($, command)).deny)).toContain('Blocked')
   }
 })
 
@@ -126,7 +154,13 @@ test('one "ship it" covers one turn: a later turn or message needs its own', asy
   expect((await bash($, MERGE)).deny).toBeUndefined()
 
   // A turn started by a schedule or a notification is not his.
+  await prompt($, 'ship it')
   await prompt($, 'CI finished', 'task-notification')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+
+  // Nor is a prompt that is not his typing but arrives carrying a turn id.
+  await prompt($, 'ship it')
+  await $.prompt.submit({ text: 'a report came back', wait: false, origin: { kind: 'task-notification' }, turnId: 't-1' } as never)
   expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
 
   // His next message, about something else, replaces the earlier "ship it".

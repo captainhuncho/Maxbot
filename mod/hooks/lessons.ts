@@ -84,6 +84,11 @@ export async function ownerTypedThisTurn($: EngineInterface): Promise<string> {
   return plain(await read($, ownerTyped))
 }
 
+/** Forget what Maxwell typed, so the same words cannot be acted on twice. */
+export async function useUpOwnerTyped($: EngineInterface): Promise<void> {
+  await update($, ownerTyped, () => '')
+}
+
 /** Maxwell's Approve or Reject on a pending proposal, from the My team pane. */
 export async function decideLesson($: EngineInterface, who: string, id: string, isApproved: boolean) {
   const all = await update($, lessons, m => ({
@@ -144,8 +149,10 @@ export function registerLessons(on: On, members: string[], mask: (text: string) 
       if (text) await update($, ownerSaid, list => [...list, text].slice(-MAX_SAID))
       await update($, ownerTyped, () => text)
       await update($, ownerTurn, () => true)
-    } else if (!e.turnId) {
-      await update($, ownerTurn, () => false)
+    } else {
+      // Anything that is not his typing ends what his last message may unlock, even mid-turn.
+      await update($, ownerTyped, () => '')
+      if (!e.turnId) await update($, ownerTurn, () => false)
     }
     return next(e)
   })
