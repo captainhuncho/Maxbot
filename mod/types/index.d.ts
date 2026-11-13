@@ -21,6 +21,9 @@ declare module 'claude-code' {
       draftLoops: string[]
       popoLoops: string[]
       agentTypes: Record<string, string>
+      readLoops: string[]
+      lineage: Record<string, { root: string; bans: string[] }>
+      helperCounts: Record<string, number>
       teamLog: LogEntry[]
       lessons: Record<string, Lesson[]>
       ownerSaid: string[]
