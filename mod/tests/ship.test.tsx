@@ -182,13 +182,25 @@ test('merge detection reads words, not one spelling', async ($, on) => {
   }
 })
 
-test('merge detection stays fast on very long input', async ($, on) => {
+// Compares two input sizes instead of a wall-clock limit, so a slow CI runner
+// cannot fail it. For 8x the input, linear work takes about 8x as long (6.7-8.7x
+// measured) and quadratic up to 64x; an injected quadratic step that only doubled
+// the large run already measured 15x. Failing at 12x leaves room for noise. Best
+// of three runs per size, after a warm-up so both sizes run equally optimised code.
+test('merge detection grows linearly on very long input', async ($, on) => {
   base(on)
   await start($)
-  const t0 = Date.now()
-  await bash($, `${G} api `.repeat(200000))
-  await bash($, `${G} pr ` + '-R a '.repeat(50000))
-  expect(Date.now() - t0).toBeLessThan(2000)
+  const time = async (n: number) => {
+    const t0 = performance.now()
+    await bash($, `${G} api `.repeat(n))
+    await bash($, `${G} pr ` + '-R a '.repeat(n / 4))
+    return performance.now() - t0
+  }
+  const best = async (n: number) => Math.min(await time(n), await time(n), await time(n))
+  await time(50000)
+  const small = await best(10000)
+  const large = await best(80000)
+  expect(large).toBeLessThan(small * 12)
 })
 
 test('one "ship it" allows one merge even when two arrive together', async ($, on) => {
