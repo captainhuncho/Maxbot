@@ -7,6 +7,22 @@ function base(on: On) {
   mock.clock(on)
   let n = 0
   const toasts: string[] = []
+  const runs: string[] = []
+  // What the engine answers a hand-back: 'ok', 'deny' or 'error' (set by a test).
+  const handback = { answer: 'ok' }
+  // The last value written to the hand-back list, and a switch that makes that write throw.
+  const record = { value: [] as string[], fail: false, failed: 0 }
+  on('state.set', (_, e, next) => {
+    const w = e as unknown as { key?: string; value?: string[] }
+    if (w.key === 'handedBack') {
+      if (record.fail) {
+        record.failed++
+        throw new Error('state down')
+      }
+      record.value = w.value ?? []
+    }
+    return next(e)
+  })
   on('tool.register', (_, e) => ({ value: { tool: `mcp__chief-of-staff__${e.name}` } }))
   on('agent.register', (_, e) => ({ value: { agent: `chief-of-staff:${e.name}` } }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
@@ -20,8 +36,15 @@ function base(on: On) {
   on('agent.list', () => ({ value: [] }))
   on('agent.spawn', () => ({ model: 'sonnet', agentId: `a${++n}` }))
   on('turn.complete', (_, e) => ({ text: e.answer }) as never)
-  on('tool.call', () => ({ result: 'ran' }) as never)
-  return { toasts }
+  on('prompt.compose', () => ({ sections: [] }) as never)
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('tool.call', (_, e) => {
+    runs.push(e.tool)
+    if (e.tool === ('SubagentHandback' as never) && handback.answer === 'deny') return { deny: 'refused' } as never
+    if (e.tool === ('SubagentHandback' as never) && handback.answer === 'error') return { result: 'failed', isError: true } as never
+    return { result: 'ran' } as never
+  })
+  return { toasts, runs, handback, record }
 }
 
 async function spawn($: Engine, subagentType: string) {
@@ -91,4 +114,65 @@ test('guards and allow-lists are unchanged by the alert', async ($, on) => {
   const popo = await spawn($, 'chief-of-staff:popo')
   expect(await call($, popo, 'Edit')).toContain('Blocked')
   expect(await call($, popo, 'SubagentHandback')).toBe('ran')
+})
+
+test('a failed hand-back record never runs the tool twice or changes its answer', async ($, on) => {
+  const { runs, record } = base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const pho = await spawn($, 'chief-of-staff:pho')
+  record.fail = true
+  const out = await $.tool.call({ tool: 'SubagentHandback', agentId: pho } as never)
+  expect(record.failed).toBe(1)
+  expect(runs.filter(t => t === 'SubagentHandback')).toHaveLength(1)
+  expect(out.deny).toBeUndefined()
+  expect((out as { result?: unknown }).result).toBe('ran')
+})
+
+test('a denied or failed hand-back is not recorded, so the run still alerts', async ($, on) => {
+  const { toasts, handback, record } = base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  for (const answer of ['deny', 'error']) {
+    handback.answer = answer
+    const pho = await spawn($, 'chief-of-staff:pho')
+    await $.tool.call({ tool: 'SubagentHandback', agentId: pho } as never)
+    expect(record.value).not.toContain(pho)
+    await end($, pho)
+  }
+  expect(toasts.filter(t => t.includes('no report'))).toHaveLength(2)
+})
+
+test('the "ship it" words are still used up when the main turn ends, alert or not', async ($, on) => {
+  const { toasts } = base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const merge = ['gh', 'pr', 'merge', '31', '--merge'].join(' ')
+
+  await $.prompt.submit({ text: 'ship it', wait: false, origin: { kind: 'composer' } } as never)
+  const pho = await spawn($, 'chief-of-staff:pho')
+  await end($, pho)
+  expect(toasts.filter(t => t.includes('no report'))).toHaveLength(1)
+  await end($)
+  expect(String((await $.tool.call({ tool: 'Bash', command: merge } as never)).deny)).toContain('Blocked')
+})
+
+test("a non-roster agent's hand-back raises no alert and leaves no id behind", async ($, on) => {
+  const { toasts, record } = base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const helper = await spawn($, 'general-purpose')
+  expect(await call($, helper, 'SubagentHandback')).toBe('ran')
+  expect(record.value).not.toContain(helper)
+  await end($, helper)
+  expect(toasts.filter(t => t.includes('no report'))).toHaveLength(0)
+  expect(record.value).toHaveLength(0)
+
+  // A roster agent's repeated hand-backs are cleared together when its run ends.
+  const pho = await spawn($, 'chief-of-staff:pho')
+  await call($, pho, 'SubagentHandback')
+  await call($, pho, 'SubagentHandback')
+  expect(record.value).toContain(pho)
+  await end($, pho)
+  expect(record.value).toHaveLength(0)
+  expect(toasts.filter(t => t.includes('no report'))).toHaveLength(0)
 })
