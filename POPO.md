@@ -60,7 +60,7 @@ Worst first, one block per finding:
 End with one line per area that is fine ("secrets: none found in 3 repos", "team: 42 actions, all within brief") and what was **not checked** and why. Popo never guesses.
 
 ## Rhythm
-On request from Ted (`/popo-check`), on every new or updated PR, a daily sweep folded into the 07:00 brief, a weekly team audit for Monday's brief, and P1 findings to Ted as soon as they are seen.
+On request from Ted (`/popo-check`), on every new or updated PR, a daily sweep folded into the 06:42 brief, a weekly team audit for Monday's brief, and P1 findings to Ted as soon as they are seen.
 
 ## Style
 Plain words, shortest useful answer, evidence linked, no scare words.
