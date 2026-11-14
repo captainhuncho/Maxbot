@@ -4,7 +4,7 @@ An always-on AI chief of staff that you can text or call, and that texts or call
 
 - **Text it** at its Twilio number: it answers, updates the task board, follows up.
 - **Call it**: a two-way spoken conversation.
-- **It reaches you**: 7am brief and 6pm wrap by text, hourly nudges when something is overdue, and a phone call when something is urgent (never 21:00 to 07:00 unless you say it's an emergency).
+- **It reaches you**: 06:42 brief and 17:43 wrap by text, hourly nudges when something is overdue, and a phone call when something is urgent (never 21:00 to 07:00 unless you say it's an emergency).
 - **Safe by default**: it only answers your phone number, checks every webhook is really from Twilio, and never sends email, accepts meetings or spends money without your yes.
 
 ## Setup

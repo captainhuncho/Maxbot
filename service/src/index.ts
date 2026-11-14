@@ -3,6 +3,7 @@ import cron from 'node-cron'
 
 import { think } from './agent.js'
 import { isFromTwilio, MessagingResponse, OWNER_PHONE, VoiceResponse } from './phone.js'
+import { EVENING_WRAP_CRON, MORNING_BRIEF_CRON } from './schedule.js'
 import { store } from './store.js'
 
 const app = express()
@@ -98,7 +99,7 @@ async function checkIn(kind: string, prompt: string) {
 }
 
 cron.schedule(
-  process.env.MORNING_BRIEF_CRON ?? '0 7 * * *',
+  MORNING_BRIEF_CRON,
   () =>
     checkIn(
       'morning',
@@ -108,7 +109,7 @@ cron.schedule(
 )
 
 cron.schedule(
-  process.env.EVENING_WRAP_CRON ?? '0 18 * * 1-5',
+  EVENING_WRAP_CRON,
   () =>
     checkIn(
       'evening',

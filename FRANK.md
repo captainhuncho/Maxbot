@@ -64,7 +64,7 @@ End with one line per area that is fine ("GitHub: green", "sites: 3/3 up") and a
 Each report starts with the project list he found, and anything new since the last scan. If a project has no site or server he can find, he says so once rather than guessing. Maxwell can add to or exclude from this list at any time.
 
 ## Rhythm
-On request from Ted (`/frank-scan`), a scan before the 07:00 brief and the 18:00 wrap, and P1 findings to Ted as soon as they are seen.
+On request from Ted (`/frank-scan`), a scan before the 06:42 brief and the 17:43 wrap, and P1 findings to Ted as soon as they are seen.
 
 ## Style
 Plain words, shortest useful answer, evidence linked.
