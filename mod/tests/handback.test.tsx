@@ -55,3 +55,37 @@ test('SendMessage stays closed for the read-only and inbox agents: it can reach 
     for (const id of [lead, helper]) expect(await call($, id, 'SendMessage')).toContain('Blocked')
   }
 })
+
+// A long run that ends with its report as plain text delivers nothing: every brief must say so, and Ted must chase it.
+const COMPOSE = { model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as never
+const MEMBERS = ['pho', 'ama', 'archivist', 'scout', 'popo', 'finance', 'marketing', 'support', 'tester', 'designer', 'researcher', 'writer']
+
+test('every registered member is told its report reaches Ted only through SubagentHandback', async ($, on) => {
+  const prompts: Record<string, string> = {}
+  mock.store(on)
+  mock.clock(on)
+  on('tool.register', (_, e) => ({ value: { tool: `mcp__chief-of-staff__${e.name}` } }))
+  on('agent.register', (_, e) => {
+    prompts[e.name] = (e as { prompt: string }).prompt
+    return { value: { agent: `chief-of-staff:${e.name}` } }
+  })
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('prompt.compose', () => ({ sections: [] }) as never)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  expect(Object.keys(prompts).sort()).toEqual([...MEMBERS].sort())
+  for (const name of MEMBERS) {
+    const p = prompts[name]!
+    expect(p).toContain('Your report reaches Ted only through the SubagentHandback tool.')
+    expect(p).toContain('End every run by calling SubagentHandback with your whole report')
+    expect(p).toContain('text you write without it is not delivered')
+    expect(p).toContain('If the call is refused, say so in your final text.')
+  }
+
+  const persona = (await $.prompt.compose(COMPOSE)).sections.find(s => s.id === 'chief-of-staff:persona')?.text ?? ''
+  expect(persona).toContain('When a specialist ends without delivering one, message that agent once')
+  expect(persona).toContain('If it still does not arrive, tell Maxwell')
+})
