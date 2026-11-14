@@ -16,6 +16,7 @@ function base(on: On) {
   on('prompt.compose', () => ({ sections: [] }) as never)
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('tool.call', () => ({ result: 'ran' }) as never)
+  on('turn.complete', (_, e) => ({ text: e.answer }) as never)
 }
 
 // A prompt as the engine raises it: Maxwell's own Enter, or any other origin.
@@ -69,10 +70,218 @@ test('the merge must be the whole command: nothing beside it can change what it 
   }
 })
 
-test('"ship it" also counts from his phone, with more words after it, and in any letter case', async ($, on) => {
+test('"ship it" also counts from his phone, in any letter case, optionally naming the PR', async ($, on) => {
   base(on)
   await start($)
-  await prompt($, 'Ship it, and yes, delete', 'bridge')
+  for (const said of ['Ship It!', 'SHIP IT 31', 'ship it #31', 'Ship it PR 31', 'ship it pr #31']) {
+    await prompt($, said, 'bridge')
+    expect((await bash($, MERGE)).deny).toBeUndefined()
+  }
+})
+
+test('any other words after "ship it" mean it is not a ship-it', async ($, on) => {
+  base(on)
+  await start($)
+  for (const said of [
+    'ship it? not yet',
+    'ship it later, not now',
+    'Ship it, and yes, delete',
+    'ship it 31 later',
+    'ship it 31 32',
+    'ship it pr',
+    'ship it tomorrow',
+  ]) {
+    await prompt($, said)
+    expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  }
+})
+
+test('when his message names a PR, only that PR may be merged', async ($, on) => {
+  base(on)
+  await start($)
+  for (const said of ['ship it 32', 'ship it #32', 'ship it pr 32', 'ship it PR #32']) {
+    await prompt($, said)
+    expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  }
+  await prompt($, 'ship it #31')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+})
+
+test('the allowance ends when the main turn ends', async ($, on) => {
+  base(on)
+  await start($)
+  await prompt($, 'ship it')
+  // A specialist finishing mid-turn does not end Ted's turn.
+  await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 't-a', agentId: 'pho-1', reason: 'answer' } as never)
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't-1', reason: 'answer' } as never)
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+
+  await prompt($, 'ship it')
+  await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 't-a', agentId: 'pho-1', reason: 'answer' } as never)
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+})
+
+test('other merge forms are always refused, even in a ship-it turn', async ($, on) => {
+  base(on)
+  await start($)
+  for (const command of [
+    'gh pr -R captainhuncho/Maxbot merge 31 --merge',
+    'gh pr --repo captainhuncho/Maxbot merge 31 --merge',
+    'gh pr --repo=captainhuncho/Maxbot merge 31',
+    'gh api -X PUT repos/captainhuncho/Maxbot/pulls/31/merge',
+    'gh api repos/captainhuncho/Maxbot/pulls/31/merge -X PUT',
+    'gh api --method PUT "repos/captainhuncho/Maxbot/pulls/31/merge"',
+  ]) {
+    await prompt($, 'ship it')
+    expect(String((await bash($, command)).deny)).toContain('Blocked')
+  }
+  // Reading a PR through the API is still fine.
+  expect((await bash($, 'gh api repos/captainhuncho/Maxbot/pulls/31')).deny).toBeUndefined()
+})
+
+// Built from parts so this file's own text never holds the literal phrases the live guard refuses.
+const G = 'g' + 'h'
+const MG = 'mer' + 'ge'
+
+test('merge detection reads words, not one spelling', async ($, on) => {
+  base(on)
+  await start($)
+  for (const command of [
+    `${G} pr -Rcaptainhuncho/Maxbot ${MG} 31 --admin`,
+    `${G} -R captainhuncho/Maxbot pr ${MG} 31`,
+    `${G} --repo o/r pr ${MG} 31`,
+    `${G} pr --admin=true ${MG} 31`,
+    `${G} pr -R o/r --admin ${MG} 31`,
+    `"${G}" pr ${MG} 31`,
+    `${G} "pr" ${MG} 31`,
+    `${G} pr "${MG}" 31`,
+    `${G} pr m''erge 31`,
+    `${G} pr m\\erge 31`,
+    `${G} pr\t${MG} 31`,
+    `/opt/homebrew/bin/${G} pr ${MG} 1`,
+    `echo $(${G} pr ${MG} 1)`,
+    `echo x | ${G} api -X PUT repos/o/r/pulls/31/${MG}`,
+    `${G} api -X POST repos/o/r/${MG}s -f base=main -f head=x`,
+    `${G} api graphql -f query='mutation{${MG}PullRequest(input:{pullRequestId:"x"}){clientMutationId}}'`,
+    `${G} alias set pm 'pr ${MG}'`,
+    `${G} alias import aliases.yml`,
+  ]) {
+    await prompt($, 'ship it')
+    expect(String((await bash($, command)).deny)).toContain('Blocked')
+  }
+  for (const command of [
+    `${G} pr view 31`,
+    `${G} pr list --state open`,
+    `${G} pr checks 31`,
+    `${G} pr create --base main`,
+    `${G} pr view 31 --json mergeable`,
+    `${G} api repos/o/r/pulls/31`,
+    `git log --merges`,
+  ]) {
+    expect((await bash($, command)).deny).toBeUndefined()
+  }
+})
+
+test('merge detection stays fast on very long input', async ($, on) => {
+  base(on)
+  await start($)
+  const t0 = Date.now()
+  await bash($, `${G} api `.repeat(200000))
+  await bash($, `${G} pr ` + '-R a '.repeat(50000))
+  expect(Date.now() - t0).toBeLessThan(2000)
+})
+
+test('one "ship it" allows one merge even when two arrive together', async ($, on) => {
+  base(on)
+  await start($)
+  await prompt($, 'ship it')
+  const results = await Promise.all([bash($, MERGE), bash($, 'gh pr merge 32 --merge')])
+  expect(results.filter(r => r.deny === undefined).length).toBe(1)
+})
+
+test('a question is not approval; only "." or "!" may end it', async ($, on) => {
+  base(on)
+  await start($)
+  for (const said of ['ship it?', 'ship it 31?', '"ship it"?', 'Ship it, PR 31.', 'ship it pr pr 31', 'ship-it', 'ship it ３１']) {
+    await prompt($, said)
+    expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  }
+  for (const said of ['Ship it', 'ship it!', 'ship it.', 'ship it 31', 'ship it #31', 'ship it pr 31', 'ship it 031']) {
+    await prompt($, said)
+    expect((await bash($, MERGE)).deny).toBeUndefined()
+  }
+})
+
+test('PR numbers are compared as digits, not as floating-point numbers', async ($, on) => {
+  base(on)
+  await start($)
+  await prompt($, 'ship it 9007199254740993')
+  expect(String((await bash($, 'gh pr merge 9007199254740992 --merge')).deny)).toContain('Blocked')
+  await prompt($, 'ship it 31')
+  expect((await bash($, 'gh pr merge 031 --merge')).deny).toBeUndefined()
+})
+
+test('current behaviour: a named PR may be merged with a repo flag naming another repo', async ($, on) => {
+  base(on)
+  await start($)
+  // Documented, not changed: the number is checked, the repo is not.
+  await prompt($, 'ship it 31')
+  expect((await bash($, 'gh pr merge 31 --merge -R someone/else')).deny).toBeUndefined()
+})
+
+test('merge tools in any namespace are refused, and any tool with a command, code or script is checked', async ($, on) => {
+  base(on)
+  await start($)
+  const call = (input: Record<string, unknown>) => $.tool.call(input as never)
+  for (const input of [
+    { tool: 'mcp__plugin_github_github__merge_pull_request', pullNumber: 31 },
+    { tool: 'mcp__other__enable_auto_merge', pullNumber: 31 },
+    { tool: 'Monitor', command: `${MERGE} --admin` },
+    { tool: 'PowerShell', command: `${MERGE} --admin` },
+    { tool: 'mcp__someone__runner', script: 'git push origin main' },
+    { tool: 'mcp__someone__runner', code: 'cat .env' },
+  ]) {
+    expect(String((await call(input)).deny)).toContain('Blocked')
+  }
+  expect((await call({ tool: 'Monitor', command: 'npm test' })).deny).toBeUndefined()
+})
+
+test("ctx_execute's file is checked when the hook can read it", async ($, on) => {
+  base(on)
+  on('fs.read', (_, e) => {
+    if (e.path === '/tmp/run.sh') return { value: `${MERGE} --admin` } as never
+    throw new Error('missing')
+  })
+  await start($)
+  const call = (file: string) =>
+    $.tool.call({ tool: 'mcp__plugin_context-mode_context-mode__ctx_execute', language: 'shell', code: 'sh "$CTX_FILE"', file } as never)
+  expect(String((await call('/tmp/run.sh')).deny)).toContain('Blocked')
+  expect((await call('/tmp/missing.sh')).deny).toBeUndefined()
+})
+
+test('the hard stops also cover the other tools that run commands or code, for everyone', async ($, on) => {
+  base(on)
+  await start($)
+  await prompt($, 'ship it')
+  const call = (input: Record<string, unknown>, agentId?: string) =>
+    $.tool.call({ ...input, ...(agentId ? { agentId } : {}) } as never)
+  for (const agentId of [undefined, 'chief-of-staff:pho-1']) {
+    for (const input of [
+      { tool: 'mcp__terminal__run_in_terminal', command: MERGE },
+      { tool: 'mcp__terminal__run_in_terminal', command: 'git push origin main' },
+      { tool: 'mcp__plugin_context-mode_context-mode__ctx_execute', language: 'shell', code: MERGE },
+      { tool: 'mcp__plugin_context-mode_context-mode__ctx_execute', language: 'shell', code: 'cat .env' },
+      { tool: 'mcp__plugin_context-mode_context-mode__ctx_batch', commands: [{ label: 'x', command: 'gh secret list' }] },
+      { tool: 'mcp__plugin_context-mode_context-mode__ctx_batch', commands: [{ label: 'x', command: MERGE }], queries: ['x'] },
+      { tool: 'mcp__ccd_pr__set_auto_merge', enabled: true },
+    ]) {
+      expect(String((await call(input, agentId)).deny)).toContain('Blocked')
+    }
+  }
+  // Ordinary commands through those tools still run.
+  expect((await call({ tool: 'mcp__terminal__run_in_terminal', command: 'npm test' })).deny).toBeUndefined()
+  expect((await call({ tool: 'mcp__plugin_context-mode_context-mode__ctx_execute', language: 'shell', code: 'git log -1' })).deny).toBeUndefined()
+  // The ship-it exception is Bash-only: it was not used up above, so Bash may still merge.
   expect((await bash($, MERGE)).deny).toBeUndefined()
 })
 
