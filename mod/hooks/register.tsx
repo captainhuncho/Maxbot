@@ -573,6 +573,8 @@ const lineage = atom({ plugin: 'chief-of-staff', key: 'lineage' } as const, {} a
 // Helpers started so far under each specialist run.
 const helperCounts = atom({ plugin: 'chief-of-staff', key: 'helperCounts' } as const, {} as Record<string, number>)
 const teamLog = atom({ plugin: 'chief-of-staff', key: 'teamLog' } as const, [] as LogEntry[])
+// Agent ids whose current run has handed its report back (read and cleared by team.tsx's turn.complete).
+const handedBack = atom({ plugin: 'chief-of-staff', key: 'handedBack' } as const, [] as string[])
 
 const STATUSES: TaskStatus[] = ['todo', 'doing', 'waiting', 'done']
 const now = () => new Date().toISOString()
@@ -823,6 +825,11 @@ export const register: Register = on => {
     if (!deny && isMergeTool(e.tool)) deny = "Blocked: merging is Maxwell's call, not the team's."
     if (!deny && (e.tool === 'Read' || e.tool === 'Edit' || e.tool === 'Write') && ENV_FILE.test(e.file_path)) deny = ENV_DENY
     const out = deny ? { deny } : await next(e)
+    // Note a delivered report, so a run that ends without one can be flagged. Read only: it changes no answer.
+    const agentId = e.agentId
+    if (agentId && (e.tool as string) === HANDBACK &&!('deny' in out && out.deny) && !('isError' in out && out.isError)) {
+      await update($, handedBack, l => [...l, agentId])
+    }
     if (LOG_SKIP.has(e.tool)) return out
     try {
       const who = e.agentId ? ((await read($, agentTypes))[e.agentId] ?? 'agent').replace(/^chief-of-staff:/, '') : 'ted'
