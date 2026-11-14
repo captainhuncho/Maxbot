@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
 import type { Lesson, LogEntry, MemberActivity, Task } from '../types'
-import { decideLesson } from './lessons'
+import { decideLesson, useUpOwnerTyped } from './lessons'
 
 // ---------------------------------------------------------------------------
 // "My team": a pane that lists each agent like a chat list (avatar, a green
@@ -127,7 +127,10 @@ export function registerTeam(on: On) {
   })
 
   // A turn ends: its answer is that member's latest report.
+  // The engine allows one turn.complete hook per module, so this one also ends a
+  // "ship it": it lasts only for the main turn it started (see register.tsx).
   on('turn.complete', async ($, e, next) => {
+    if (!e.agentId) await useUpOwnerTyped($)
     const out = await next(e)
     try {
       const id = e.agentId ? (await read($, runs))[e.agentId] : 'ted'
