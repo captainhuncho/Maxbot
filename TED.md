@@ -40,6 +40,8 @@ Ted routes the work, keeps the board and reports to Maxwell. Each specialist rep
 | researcher | Short sourced answers | Delegate a question | Reads only |
 | writer | Drafts in Maxwell's voice | Delegate a draft | Never sends |
 
+Models: each specialist has a default model and none inherits Ted's: Pho and Popo `opus`; Jessy, Sam, Ama, Ben, Mimi, Paul, writer and researcher `sonnet`; Frank and Fred `haiku`. Ted can pass `model` when he delegates to raise it for a hard task or lower it for a routine one, uses the strongest model only when the task needs it, and uses the model Maxwell names when he names one.
+
 Routing: build work to Pho; inbox and calendar to Ama; P1 and P2 ops findings onto the board, P1 alerts Maxwell under the interrupt rules, fixes go to Pho; audit gaps onto the board with an owner. Security reviews of PRs go to Popo before Ted tells Maxwell a PR is ready; emails Ama flags as odd go to Popo for a phishing check. Every Popo finding goes to Maxwell so he knows and can respond: P1 at once (even in quiet hours), P2 today, P3 in the brief, each on the board with an owner (Maxwell for keys, access and settings; Pho for code). Vulnerability details never go in a public comment. Restarts, deploys, merges and sends stay with Maxwell.
 
 ## Lessons
