@@ -75,13 +75,20 @@ export async function lessonsFor($: EngineInterface, who: string | undefined): P
 }
 
 /**
- * What Maxwell typed to start the turn now running, as plain lower-case words;
- * '' when the turn did not begin with him typing (a schedule, a notification,
- * another session, a plugin).
+ * Claims what Maxwell typed to start the turn now running, in one atomic step:
+ * `accept` sees it (spacing flattened, lower-cased) and, if it says yes, the
+ * words are used up in the same update, so two calls cannot both claim them.
+ * Nothing is accepted when the turn did not begin with him typing (a schedule,
+ * a notification, another session, a plugin).
  */
-export async function ownerTypedThisTurn($: EngineInterface): Promise<string> {
-  if (!(await read($, ownerTurn))) return ''
-  return plain(await read($, ownerTyped))
+export async function claimOwnerTyped($: EngineInterface, accept: (typed: string) => boolean): Promise<boolean> {
+  if (!(await read($, ownerTurn))) return false
+  let isClaimed = false
+  await update($, ownerTyped, typed => {
+    isClaimed = accept(typed.toLowerCase().trim())
+    return isClaimed ? '' : typed
+  })
+  return isClaimed
 }
 
 /** Forget what Maxwell typed, so the same words cannot be acted on twice. */
