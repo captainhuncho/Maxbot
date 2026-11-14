@@ -35,4 +35,11 @@ claude plugin marketplace add "/Users/maxwelladjavon/APP PROJECT/Maxbot"
 claude plugin install chief-of-staff@maxbot --scope user
 ```
 
-The mod is read from the checkout, so new sessions run whatever that folder holds: keep it on `main`. A link to this folder from another marketplace does not work; Claude refuses a plugin whose files resolve outside its marketplace folder. From GitHub instead: `/plugin install chief-of-staff --marketplace captainhuncho/Maxbot`.
+Installing copies the mod into Claude's plugin cache, filed under the `version` in `.claude-plugin/plugin.json`; sessions run that copy, not the checkout. A change to the mod therefore reaches running sessions only when that version is raised in the same PR and, after the merge, the checkout is on the new `main` and the plugin is updated:
+
+```bash
+claude plugin marketplace update maxbot
+claude plugin update chief-of-staff@maxbot
+```
+
+Then start a new session. Keep the checkout on `main`. A link to this folder from another marketplace does not work; Claude refuses a plugin whose files resolve outside its marketplace folder. From GitHub instead: `/plugin install chief-of-staff --marketplace captainhuncho/Maxbot`.
