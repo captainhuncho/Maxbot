@@ -27,7 +27,7 @@ const call = async ($: Engine, agentId: string, tool: string) => String((await $
 
 // The report to the parent is the one thing a held agent must always be able to do.
 // SubagentHandback has no recipient: it can only reach the agent that started the run.
-const HELD = ['ama', 'archivist', 'scout', 'popo', 'finance', 'marketing', 'support', 'tester', 'designer']
+const HELD = ['ama', 'archivist', 'scout', 'popo', 'finance', 'marketing', 'support', 'sales', 'tester', 'designer']
 
 test('every held agent and its helper can hand its report back, and still cannot send or write', async ($, on) => {
   base(on)
@@ -58,7 +58,7 @@ test('SendMessage stays closed for the read-only and inbox agents: it can reach 
 
 // A long run that ends with its report as plain text delivers nothing: every brief must say so, and Ted must chase it.
 const COMPOSE = { model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as never
-const MEMBERS = ['pho', 'ama', 'archivist', 'scout', 'popo', 'finance', 'marketing', 'support', 'tester', 'designer', 'researcher', 'writer']
+const MEMBERS = ['pho', 'ama', 'archivist', 'scout', 'popo', 'finance', 'marketing', 'support', 'sales', 'tester', 'designer', 'researcher', 'writer']
 
 test('every registered member is told its report reaches Ted only through SubagentHandback', async ($, on) => {
   const prompts: Record<string, string> = {}
