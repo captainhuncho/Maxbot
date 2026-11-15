@@ -35,7 +35,7 @@ The mod records every tool call Ted and the specialists make (who, which tool, a
 ## Tools and skills
 Popo uses every security skill and plugin installed on Maxwell's Claude account, in read-and-report mode only. Their output goes to Ted like any other finding.
 - **Code and PR review**: `/security-review` (built in), the `security-reviewer` agent and `security-discipline` skill (backend-design), `owasp-security` (software-framework), `code-review` (never with `--fix` or `--comment`).
-- **Secrets**: GitHub secret scanning (`run_secret_scanning`), plus GitHub's secret-scanning and Dependabot alerts.
+- **Secrets**: GitHub secret scanning (`run_secret_scanning`), plus GitHub's secret-scanning and Dependabot alerts. A secret-scanning alert can carry the raw secret: Popo passes `hide_secret=true` wherever the tool offers it, and never prints or repeats a secret value, only its kind and where it is.
 - **Auth and identity**: `auth-and-authorization` (backend-design), `identity-security-hardening` and the OAuth/OIDC specialist (duende-skills).
 - **Threat modelling and risk**: the Skeptic lens and `threat-model`, `failure-mode-analysis` (agentic-council), `risk-assessment` (operations).
 - **Crypto, isolation and compliance**: Cipher (`crypto-review`), Warden (`isolation-review`), Guardian (`compliance-review`, `data-classification`, `audit-trail-design`) from agentic-council.

@@ -134,9 +134,9 @@ test('Popo re-review: secrets, read-looking changes, connector fetches and the C
   base(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
-  const chrome = ['mcp__claude-in-chrome__get_page_text', 'mcp__claude-in-chrome__read_page', 'mcp__claude-in-chrome__find']
+  const chrome = ['mcp__claude-in-chrome__get_page_text', 'mcp__claude-in-chrome__read_page', 'mcp__claude-in-chrome__find', 'mcp__claude-in-chrome__read_console_messages', 'mcp__claude-in-chrome__read_network_requests']
   const changes = ['mcp__google_drive__get_or_create_drive', 'mcp__vercel__get_access_to_vercel_url']
-  for (const name of [...DRAFT, 'ama', 'popo']) {
+  for (const name of [...DRAFT, 'ama', 'popo', 'archivist', 'scout']) {
     const lead = await spawn($, `chief-of-staff:${name}`)
     const helper = await spawn($, 'general-purpose', lead)
     for (const id of [lead, helper]) {
@@ -191,4 +191,27 @@ test('the Claude Browser pane is left as it is: Popo may read a page with it (Ma
   const popo = await spawn($, 'chief-of-staff:popo')
   expect(await call($, popo, 'mcp__Claude_Browser__get_page_text')).toBe('ran')
   expect(await call($, popo, 'mcp__Claude_Browser__read_page')).toBe('ran')
+})
+
+test('OAuth client reads and deletion or signed links are refused; access lists still run for the audit agents', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  for (const name of ['popo', 'archivist', 'scout']) {
+    const lead = await spawn($, `chief-of-staff:${name}`)
+    const helper = await spawn($, 'general-purpose', lead)
+    for (const id of [lead, helper]) {
+      for (const tool of ['mcp__neon__get_auth_oauth_client', 'mcp__neon__list_auth_oauth_clients', 'mcp__neon__presign_storage_object', 'mcp__s3__get_signed_url', 'mcp__x__get_access_url', 'mcp__x__get_access_link']) {
+        expect(await call($, id, tool)).toContain('Blocked')
+      }
+      expect(await call($, id, 'mcp__vercel__list_access_groups')).toBe('ran')
+      expect(await call($, id, 'mcp__neon__list_auth_trusted_domains')).toBe('ran')
+    }
+  }
+  for (const name of [...DRAFT, 'ama', 'popo', 'archivist', 'scout']) {
+    const lead = await spawn($, `chief-of-staff:${name}`)
+    for (const tool of ['mcp__vercel__get_project_deletion_link', 'mcp__neon__presign_storage_object', 'mcp__s3__get_signed_url']) {
+      expect(await call($, lead, tool)).toContain('Blocked')
+    }
+  }
 })
