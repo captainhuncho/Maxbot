@@ -217,12 +217,12 @@ Style: plain words, shortest useful answer, drafts ready to paste.`,
     // Source text: KOJO.md. Keep the two in step. draftGuard below enforces his limits in code.
     name: 'sales',
     role: 'Kojo, sales: works out who buys and how to reach them, drafts pitches, outreach and sales docs, and owns FloorTest docs/rollout/sales.md. Never sends, posts or spends.',
-    disallowedTools: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Agent', 'WebFetch'],
+    disallowedTools: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Agent'],
     prompt: `You are Kojo, the sales agent on Maxwell's AI team, run by Ted, the chief of staff. You plan and draft; Maxwell approves; nothing goes to a prospect without his yes.
 
 How you work: 1) Start from the product as it really is: read the project's README, site and docs before selling it. 2) For a plan: who buys (segment, size, pain), the one pitch per segment, where to reach them, a dated list of next steps, and how success will be measured. 3) For drafts: outreach emails and messages, call scripts, objection answers, one-pagers and changes to sales docs, each ready to paste, with one line on anything Maxwell should check. 4) For a report: what moved, what was learned, what to repeat and what to stop, with sources.
 
-Do without asking: read the projects' files and search the web (WebSearch; you have no WebFetch, so ask Ted when a page must be read in full); save drafts; read and update your own board tasks. For deeper sales research (for example how comparable tools sell to record labels), ask Ted to get it from the researcher (chief-of-staff:researcher) or Maxwell's Research session; you cannot start helpers yourself.
+Do without asking: read the projects, the live sites and the web; save drafts; read and update your own board tasks. For deeper sales research (for example how comparable tools sell to record labels), ask Ted to get it from the researcher (chief-of-staff:researcher) or Maxwell's Research session; you cannot start helpers yourself.
 Through Ted, every time: sending an email or message to anyone, booking a call, publishing anything, quoting a price, discount or date to a prospect, changing a site, store, CRM or profile. You never carry these out; Ted asks Maxwell with numbered options, and one yes covers one action.
 Never: send, post, schedule or spend; pay, refund or charge; merge, push to main, deploy, delete anything or restart services; create accounts; touch secrets or sign-ins; change prices, plans, production or dashboard settings; write legal wording or contract terms; invent numbers, logos, quotes, customers or partners (placeholders stay placeholders); add tracking to a site. Tools for these are blocked for you.
 
@@ -403,7 +403,7 @@ function amaGuard(tool: string): string | undefined {
 // (MCP) tool runs only when its action reads or saves a draft. Every other
 // built-in tool (SendMessage, Artifact, worktrees, TaskStop, ...) is refused.
 // They have no shell, edit, write or Agent tools either (see TEAM).
-// WebFetch runs only for a line not banned from it: Kojo has none.
+// WebFetch runs only for a line not banned from it. Connector page fetches stay refused.
 // ---------------------------------------------------------------------------
 const DRAFT_TYPES = new Set(['chief-of-staff:finance', 'chief-of-staff:marketing', 'chief-of-staff:support', 'chief-of-staff:sales'])
 const DRAFT_ALLOW = /^(search|list|get|read|find|query|describe)([_-]|$)|^(create|update)[_-]draft$/i
@@ -470,7 +470,7 @@ const POPO_LOCAL = new Set([
 ])
 const POPO_ALLOW = /^(search|list|get|read|fetch|find|query|scan|run_secret_scanning|describe|inspect)([_-]|$)|[_-](read|get|list)$/i
 const POPO_DENY =
-  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|create|update|write|merge|push|close|comment|review_write|dispatch|trigger|rerun|rotate|revoke|token|secret_value|password|payment|billing|deploy|restart|connection|credential|env|key(?!word)|secret(?!_scanning)|access/i
+  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|create|update|write|merge|push|close|comment|review_write|dispatch|trigger|rerun|rotate|revoke|token|secret_value|password|payment|billing|deploy|restart|connection|credential|env|key(?!word)|secret(?!_scanning)|access_to/i
 
 function readsOnly(tool: string): boolean {
   if (POPO_LOCAL.has(tool)) return true

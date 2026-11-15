@@ -57,7 +57,7 @@ test('SendMessage stays closed for the read-only and inbox agents: it can reach 
   }
 })
 
-test('the draft agents run only their listed local tools; Artifact, worktrees and the rest are blocked, and Kojo has no WebFetch', async ($, on) => {
+test('the draft agents run only their listed local tools; Artifact, worktrees and the rest are blocked, and WebFetch runs', async ($, on) => {
   base(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
@@ -69,9 +69,8 @@ test('the draft agents run only their listed local tools; Artifact, worktrees an
     for (const id of [lead, helper]) {
       for (const tool of open) expect(await call($, id, tool)).toBe('ran')
       for (const tool of closed) expect(await call($, id, tool)).toContain('Blocked')
-      // Ben, Mimi and Paul keep WebFetch for research; Kojo has none (Maxwell, 2026-11-15).
-      if (name === 'sales') expect(await call($, id, 'WebFetch')).toContain('Blocked')
-      else expect(await call($, id, 'WebFetch')).toBe('ran')
+      // All four keep WebFetch for research; Kojo got his back (Maxwell, 2026-11-15).
+      expect(await call($, id, 'WebFetch')).toBe('ran')
     }
   }
 })
@@ -154,7 +153,7 @@ test('Popo re-review: secrets, read-looking changes, connector fetches and the C
     expect(await call($, id, 'mcp__github__list_secret_scanning_alerts')).toBe('ran')
   }
 
-  // Kojo and Ama have no WebFetch, so a connector fetch is refused too.
+  // A connector fetch stays refused for Kojo and Ama (Ama has no WebFetch either).
   for (const name of ['sales', 'ama']) {
     const lead = await spawn($, `chief-of-staff:${name}`)
     expect(await call($, lead, 'mcp__scrapling__fetch')).toContain('Blocked')
@@ -168,4 +167,28 @@ test('Popo re-review: secrets, read-looking changes, connector fetches and the C
   }
   const mimi = await spawn($, 'chief-of-staff:marketing')
   expect(await call($, mimi, 'mcp__x__get_keyword_ideas')).toBe('ran')
+})
+
+test('Fred, Frank and Popo may read access lists again, but never make access links or read secrets', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  for (const name of ['archivist', 'scout', 'popo']) {
+    const lead = await spawn($, `chief-of-staff:${name}`)
+    const helper = await spawn($, 'general-purpose', lead)
+    for (const id of [lead, helper]) {
+      for (const tool of ['mcp__vercel__list_access_groups', 'mcp__vercel__read_access_group', 'mcp__vercel__list_access_group_members']) {
+        expect(await call($, id, tool)).toBe('ran')
+      }
+      for (const tool of ['mcp__vercel__get_access_to_vercel_url', 'mcp__neon__get_realtime_secret']) expect(await call($, id, tool)).toContain('Blocked')
+    }
+  }
+})
+
+test('the Claude Browser pane is left as it is: Popo may read a page with it (Maxwell, 2026-11-15)', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const popo = await spawn($, 'chief-of-staff:popo')
+  expect(await call($, popo, 'mcp__Claude_Browser__get_page_text')).toBe('ran')
+  expect(await call($, popo, 'mcp__Claude_Browser__read_page')).toBe('ran')
 })
