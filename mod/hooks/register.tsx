@@ -379,16 +379,19 @@ function strings(value: unknown): string[] {
 // ---------------------------------------------------------------------------
 const AMA_TYPE = 'chief-of-staff:ama'
 const AMA_DENY =
-  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|filter|vacation|auth|login|token|password|secret|payment|billing|invoice|charge|connection|credential|env|key(?!word)/i
-const AMA_ALLOW = /^(search|list|get|read|fetch|find|query|suggest)([_-]|$)|^(create|update)[_-]draft$/i
+  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|filter|vacation|auth|login|token|password|secret|payment|billing|invoice|charge|connection|credential|env|key(?!word)|create(?![_-]draft$)|access/i
+const AMA_ALLOW = /^(search|list|get|read|find|query|suggest)([_-]|$)|^(create|update)[_-]draft$/i
 // Skill only loads a method's text; every call she makes after it still passes this guard.
 // SubagentHandback is the report to whoever started the run: it has no recipient, so it reaches nobody else.
 // SendMessage stays out: it can address other agents and other sessions.
 const HANDBACK = 'SubagentHandback'
+// The Chrome extension drives Maxwell's own signed-in browser: never for Ama, the draft agents or Popo.
+const CHROME = 'mcp__claude-in-chrome__'
 const AMA_LOCAL = new Set(['Read', 'Grep', 'Glob', 'TodoWrite', 'ToolSearch', 'Skill', 'mcp__chief-of-staff__board', HANDBACK])
 
 function amaGuard(tool: string): string | undefined {
   if (AMA_LOCAL.has(tool)) return undefined
+  if (tool.startsWith(CHROME)) return `Blocked: Ama does not use Maxwell's browser (${tool}). Hand it to Ted.`
   const action = tool.split('__').pop() ?? ''
   if (tool.startsWith('mcp__') && AMA_ALLOW.test(action) && !AMA_DENY.test(action)) return undefined
   return `Blocked: Ama reads and drafts only (${tool}). Hand it to Ted to ask Maxwell.`
@@ -403,15 +406,16 @@ function amaGuard(tool: string): string | undefined {
 // WebFetch runs only for a line not banned from it: Kojo has none.
 // ---------------------------------------------------------------------------
 const DRAFT_TYPES = new Set(['chief-of-staff:finance', 'chief-of-staff:marketing', 'chief-of-staff:support', 'chief-of-staff:sales'])
-const DRAFT_ALLOW = /^(search|list|get|read|fetch|find|query|describe)([_-]|$)|^(create|update)[_-]draft$/i
+const DRAFT_ALLOW = /^(search|list|get|read|find|query|describe)([_-]|$)|^(create|update)[_-]draft$/i
 const DRAFT_DENY =
-  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|publish|post|schedule|refund|charge|transfer|payout|auth|login|token|password|secret|connection|credential|env|key(?!word)/i
+  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|publish|post|schedule|refund|charge|transfer|payout|auth|login|token|password|secret|connection|credential|env|key(?!word)|create(?![_-]draft$)|access/i
 
 const DRAFT_LOCAL = new Set(['Read', 'Grep', 'Glob', 'WebSearch', 'TodoWrite', 'ToolSearch', 'Skill', 'mcp__chief-of-staff__board', HANDBACK])
 
 function draftGuard(tool: string, bans: string[]): string | undefined {
   if (DRAFT_LOCAL.has(tool)) return undefined
   if (tool === 'WebFetch' && !bans.includes(tool)) return undefined
+  if (tool.startsWith(CHROME)) return `Blocked: this agent does not use Maxwell's browser (${tool}). Hand it to Ted.`
   const action = tool.split('__').pop() ?? ''
   if (tool.startsWith('mcp__') && DRAFT_ALLOW.test(action) && !DRAFT_DENY.test(action)) return undefined
   return `Blocked: this agent reads and drafts only (${tool}). Hand it to Ted to ask Maxwell.`
@@ -466,7 +470,7 @@ const POPO_LOCAL = new Set([
 ])
 const POPO_ALLOW = /^(search|list|get|read|fetch|find|query|scan|run_secret_scanning|describe|inspect)([_-]|$)|[_-](read|get|list)$/i
 const POPO_DENY =
-  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|create|update|write|merge|push|close|comment|review_write|dispatch|trigger|rerun|rotate|revoke|token|secret_value|password|payment|billing|deploy|restart|connection|credential|env|key(?!word)/i
+  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|create|update|write|merge|push|close|comment|review_write|dispatch|trigger|rerun|rotate|revoke|token|secret_value|password|payment|billing|deploy|restart|connection|credential|env|key(?!word)|secret(?!_scanning)|access/i
 
 function readsOnly(tool: string): boolean {
   if (POPO_LOCAL.has(tool)) return true
@@ -475,6 +479,7 @@ function readsOnly(tool: string): boolean {
 }
 
 function popoGuard(tool: string): string | undefined {
+  if (tool.startsWith(CHROME)) return `Blocked: Popo does not use Maxwell's browser (${tool}). Send the finding to Ted instead.`
   return readsOnly(tool) ? undefined : `Blocked: Popo looks and reports only (${tool}). Send the finding to Ted instead.`
 }
 

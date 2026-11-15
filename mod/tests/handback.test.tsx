@@ -130,3 +130,42 @@ test('every registered member is told its report reaches Ted only through Subage
   expect(persona).toContain('When a specialist ends without delivering one, message that agent once')
   expect(persona).toContain('If it still does not arrive, tell Maxwell')
 })
+
+test('Popo re-review: secrets, read-looking changes, connector fetches and the Chrome tools are refused; keyword and secret-scanning reads still run', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const chrome = ['mcp__claude-in-chrome__get_page_text', 'mcp__claude-in-chrome__read_page', 'mcp__claude-in-chrome__find']
+  const changes = ['mcp__google_drive__get_or_create_drive', 'mcp__vercel__get_access_to_vercel_url']
+  for (const name of [...DRAFT, 'ama', 'popo']) {
+    const lead = await spawn($, `chief-of-staff:${name}`)
+    const helper = await spawn($, 'general-purpose', lead)
+    for (const id of [lead, helper]) {
+      for (const tool of [...chrome, ...changes]) expect(await call($, id, tool)).toContain('Blocked')
+    }
+  }
+
+  // Popo: a plain secret read is refused; the secret-scanning reads he is there for still run.
+  const popo = await spawn($, 'chief-of-staff:popo')
+  const popoHelper = await spawn($, 'general-purpose', popo)
+  for (const id of [popo, popoHelper]) {
+    expect(await call($, id, 'mcp__neon__get_realtime_secret')).toContain('Blocked')
+    expect(await call($, id, 'mcp__github__run_secret_scanning')).toBe('ran')
+    expect(await call($, id, 'mcp__github__list_secret_scanning_alerts')).toBe('ran')
+  }
+
+  // Kojo and Ama have no WebFetch, so a connector fetch is refused too.
+  for (const name of ['sales', 'ama']) {
+    const lead = await spawn($, `chief-of-staff:${name}`)
+    expect(await call($, lead, 'mcp__scrapling__fetch')).toContain('Blocked')
+  }
+
+  // Drafts still save, and "keyword" is not a key.
+  for (const name of [...DRAFT, 'ama']) {
+    const lead = await spawn($, `chief-of-staff:${name}`)
+    expect(await call($, lead, 'mcp__gmail__create_draft')).toBe('ran')
+    expect(await call($, lead, 'mcp__gmail__update_draft')).toBe('ran')
+  }
+  const mimi = await spawn($, 'chief-of-staff:marketing')
+  expect(await call($, mimi, 'mcp__x__get_keyword_ideas')).toBe('ran')
+})
