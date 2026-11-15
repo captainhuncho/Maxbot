@@ -470,7 +470,7 @@ const POPO_LOCAL = new Set([
 ])
 const POPO_ALLOW = /^(search|list|get|read|fetch|find|query|scan|run_secret_scanning|describe|inspect)([_-]|$)|[_-](read|get|list)$/i
 const POPO_DENY =
-  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|create|update|write|merge|push|close|comment|review_write|dispatch|trigger|rerun|rotate|revoke|token|secret_value|password|payment|billing|deploy|restart|connection|credential|env|key(?!word)|secret(?!_scanning)|access_to|access_(url|link)|oauth_client|client_secret|deletion|presign|signed_url/i
+  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|create|update|write|merge|push|close|comment|review_write|dispatch|trigger|rerun|rotate|revoke|token|secret_value|password|payment|billing|deploy|restart|connection|credential|env|key(?!word)|secret(?!_scanning)|access_to|access_(url|link)|oauth_client|oauth_provider|oauth_server|client_secret|deletion|presign|signed_url/i
 
 function readsOnly(tool: string): boolean {
   if (POPO_LOCAL.has(tool)) return true
