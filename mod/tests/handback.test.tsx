@@ -201,7 +201,7 @@ test('OAuth client reads and deletion or signed links are refused; access lists 
     const lead = await spawn($, `chief-of-staff:${name}`)
     const helper = await spawn($, 'general-purpose', lead)
     for (const id of [lead, helper]) {
-      for (const tool of ['mcp__neon__get_auth_oauth_client', 'mcp__neon__list_auth_oauth_clients', 'mcp__neon__list_auth_oauth_providers', 'mcp__neon__get_auth_oauth_server', 'mcp__neon__presign_storage_object', 'mcp__s3__get_signed_url', 'mcp__x__get_access_url', 'mcp__x__get_access_link']) {
+      for (const tool of ['mcp__neon__get_auth_oauth_client', 'mcp__neon__list_auth_oauth_clients', 'mcp__neon__list_auth_oauth_providers', 'mcp__neon__get_auth_oauth_server', 'mcp__neon__get_auth', 'mcp__neon__get_neon_auth_config', 'mcp__neon__presign_storage_object', 'mcp__s3__get_signed_url', 'mcp__x__get_access_url', 'mcp__x__get_access_link']) {
         expect(await call($, id, tool)).toContain('Blocked')
       }
       expect(await call($, id, 'mcp__vercel__list_access_groups')).toBe('ran')
