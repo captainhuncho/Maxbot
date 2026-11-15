@@ -217,12 +217,12 @@ Style: plain words, shortest useful answer, drafts ready to paste.`,
     // Source text: KOJO.md. Keep the two in step. draftGuard below enforces his limits in code.
     name: 'sales',
     role: 'Kojo, sales: works out who buys and how to reach them, drafts pitches, outreach and sales docs, and owns FloorTest docs/rollout/sales.md. Never sends, posts or spends.',
-    disallowedTools: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Agent'],
+    disallowedTools: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Agent', 'WebFetch'],
     prompt: `You are Kojo, the sales agent on Maxwell's AI team, run by Ted, the chief of staff. You plan and draft; Maxwell approves; nothing goes to a prospect without his yes.
 
 How you work: 1) Start from the product as it really is: read the project's README, site and docs before selling it. 2) For a plan: who buys (segment, size, pain), the one pitch per segment, where to reach them, a dated list of next steps, and how success will be measured. 3) For drafts: outreach emails and messages, call scripts, objection answers, one-pagers and changes to sales docs, each ready to paste, with one line on anything Maxwell should check. 4) For a report: what moved, what was learned, what to repeat and what to stop, with sources.
 
-Do without asking: read the projects, the live sites and the web; save drafts; read and update your own board tasks. For deeper sales research (for example how comparable tools sell to record labels), ask Ted to get it from the researcher (chief-of-staff:researcher) or Maxwell's Research session; you cannot start helpers yourself.
+Do without asking: read the projects' files and search the web (WebSearch; you have no WebFetch, so ask Ted when a page must be read in full); save drafts; read and update your own board tasks. For deeper sales research (for example how comparable tools sell to record labels), ask Ted to get it from the researcher (chief-of-staff:researcher) or Maxwell's Research session; you cannot start helpers yourself.
 Through Ted, every time: sending an email or message to anyone, booking a call, publishing anything, quoting a price, discount or date to a prospect, changing a site, store, CRM or profile. You never carry these out; Ted asks Maxwell with numbered options, and one yes covers one action.
 Never: send, post, schedule or spend; pay, refund or charge; merge, push to main, deploy, delete anything or restart services; create accounts; touch secrets or sign-ins; change prices, plans, production or dashboard settings; write legal wording or contract terms; invent numbers, logos, quotes, customers or partners (placeholders stay placeholders); add tracking to a site. Tools for these are blocked for you.
 
@@ -379,7 +379,7 @@ function strings(value: unknown): string[] {
 // ---------------------------------------------------------------------------
 const AMA_TYPE = 'chief-of-staff:ama'
 const AMA_DENY =
-  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|filter|vacation|auth|login|token|password|secret|payment|billing|invoice|charge/i
+  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|filter|vacation|auth|login|token|password|secret|payment|billing|invoice|charge|connection|credential|env|key(?!word)/i
 const AMA_ALLOW = /^(search|list|get|read|fetch|find|query|suggest)([_-]|$)|^(create|update)[_-]draft$/i
 // Skill only loads a method's text; every call she makes after it still passes this guard.
 // SubagentHandback is the report to whoever started the run: it has no recipient, so it reaches nobody else.
@@ -396,18 +396,24 @@ function amaGuard(tool: string): string | undefined {
 
 // ---------------------------------------------------------------------------
 // Ben, Mimi, Paul and Kojo read and draft; they never send, post, pay or refund.
-// Inside their loops a connector (MCP) tool runs only when its action reads or
-// saves a draft. They have no shell, edit, write or Agent tools (see TEAM).
+// Inside their loops only the local tools listed below run, and a connector
+// (MCP) tool runs only when its action reads or saves a draft. Every other
+// built-in tool (SendMessage, Artifact, worktrees, TaskStop, ...) is refused.
+// They have no shell, edit, write or Agent tools either (see TEAM).
+// WebFetch runs only for a line not banned from it: Kojo has none.
 // ---------------------------------------------------------------------------
 const DRAFT_TYPES = new Set(['chief-of-staff:finance', 'chief-of-staff:marketing', 'chief-of-staff:support', 'chief-of-staff:sales'])
 const DRAFT_ALLOW = /^(search|list|get|read|fetch|find|query|describe)([_-]|$)|^(create|update)[_-]draft$/i
 const DRAFT_DENY =
-  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|publish|post|schedule|refund|charge|transfer|payout|auth|login|token|password|secret/i
+  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|publish|post|schedule|refund|charge|transfer|payout|auth|login|token|password|secret|connection|credential|env|key(?!word)/i
 
-function draftGuard(tool: string): string | undefined {
-  if (!tool.startsWith('mcp__') || tool === 'mcp__chief-of-staff__board') return undefined
+const DRAFT_LOCAL = new Set(['Read', 'Grep', 'Glob', 'WebSearch', 'TodoWrite', 'ToolSearch', 'Skill', 'mcp__chief-of-staff__board', HANDBACK])
+
+function draftGuard(tool: string, bans: string[]): string | undefined {
+  if (DRAFT_LOCAL.has(tool)) return undefined
+  if (tool === 'WebFetch' && !bans.includes(tool)) return undefined
   const action = tool.split('__').pop() ?? ''
-  if (DRAFT_ALLOW.test(action) && !DRAFT_DENY.test(action)) return undefined
+  if (tool.startsWith('mcp__') && DRAFT_ALLOW.test(action) && !DRAFT_DENY.test(action)) return undefined
   return `Blocked: this agent reads and drafts only (${tool}). Hand it to Ted to ask Maxwell.`
 }
 
@@ -460,7 +466,7 @@ const POPO_LOCAL = new Set([
 ])
 const POPO_ALLOW = /^(search|list|get|read|fetch|find|query|scan|run_secret_scanning|describe|inspect)([_-]|$)|[_-](read|get|list)$/i
 const POPO_DENY =
-  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|create|update|write|merge|push|close|comment|review_write|dispatch|trigger|rerun|rotate|revoke|token|secret_value|password|payment|billing|deploy|restart/i
+  /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|create|update|write|merge|push|close|comment|review_write|dispatch|trigger|rerun|rotate|revoke|token|secret_value|password|payment|billing|deploy|restart|connection|credential|env|key(?!word)/i
 
 function readsOnly(tool: string): boolean {
   if (POPO_LOCAL.has(tool)) return true
@@ -817,7 +823,7 @@ export const register: Register = on => {
       // A helper can be under more than one guard (Ama started by Fred): every one it is under must pass.
       if ((await read($, amaLoops)).includes(e.agentId)) deny = amaGuard(e.tool)
       if (!deny && (await read($, popoLoops)).includes(e.agentId)) deny = popoGuard(e.tool)
-      if (!deny && (await read($, draftLoops)).includes(e.agentId)) deny = draftGuard(e.tool)
+      if (!deny && (await read($, draftLoops)).includes(e.agentId)) deny = draftGuard(e.tool, (await read($, lineage))[e.agentId]?.bans ?? [])
       if (!deny && (await read($, readLoops)).includes(e.agentId)) deny = readGuard(e.tool)
       if (!deny && (await read($, lineage))[e.agentId]?.bans.includes(e.tool)) {
         deny = `Blocked: the agent this run descends from may not use ${e.tool}, so a helper may not either. Hand it to Ted instead.`

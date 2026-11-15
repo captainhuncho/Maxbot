@@ -27,6 +27,7 @@ const call = async ($: Engine, agentId: string, tool: string) => String((await $
 
 // The report to the parent is the one thing a held agent must always be able to do.
 // SubagentHandback has no recipient: it can only reach the agent that started the run.
+const DRAFT = ['finance', 'marketing', 'support', 'sales']
 const HELD = ['ama', 'archivist', 'scout', 'popo', 'finance', 'marketing', 'support', 'sales', 'tester', 'designer']
 
 test('every held agent and its helper can hand its report back, and still cannot send or write', async ($, on) => {
@@ -49,10 +50,50 @@ test('SendMessage stays closed for the read-only and inbox agents: it can reach 
   base(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
-  for (const name of ['ama', 'archivist', 'scout', 'popo']) {
+  for (const name of ['ama', 'archivist', 'scout', 'popo', ...DRAFT]) {
     const lead = await spawn($, `chief-of-staff:${name}`)
     const helper = await spawn($, 'general-purpose', lead)
     for (const id of [lead, helper]) expect(await call($, id, 'SendMessage')).toContain('Blocked')
+  }
+})
+
+test('the draft agents run only their listed local tools; Artifact, worktrees and the rest are blocked, and Kojo has no WebFetch', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const open = ['Read', 'Grep', 'Glob', 'WebSearch', 'TodoWrite', 'ToolSearch', 'Skill', 'mcp__chief-of-staff__board', 'SubagentHandback']
+  const closed = ['SendMessage', 'Artifact', 'ArtifactData', 'ArtifactComments', 'EnterWorktree', 'ExitWorktree', 'TaskStop', 'Monitor', 'NotebookEdit']
+  for (const name of DRAFT) {
+    const lead = await spawn($, `chief-of-staff:${name}`)
+    const helper = await spawn($, 'general-purpose', lead)
+    for (const id of [lead, helper]) {
+      for (const tool of open) expect(await call($, id, tool)).toBe('ran')
+      for (const tool of closed) expect(await call($, id, tool)).toContain('Blocked')
+      // Ben, Mimi and Paul keep WebFetch for research; Kojo has none (Maxwell, 2026-11-15).
+      if (name === 'sales') expect(await call($, id, 'WebFetch')).toContain('Blocked')
+      else expect(await call($, id, 'WebFetch')).toBe('ran')
+    }
+  }
+})
+
+test('connector tools that reach connection strings, credentials, env vars or keys are refused for the draft agents, Ama and Popo', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const secretish = [
+    'mcp__neon__get_connection_string',
+    'mcp__neon__list_credentials',
+    'mcp__vercel__get_project_env',
+    'mcp__supabase__get_publishable_keys',
+  ]
+  for (const name of [...DRAFT, 'ama', 'popo']) {
+    const lead = await spawn($, `chief-of-staff:${name}`)
+    for (const tool of secretish) expect(await call($, lead, tool)).toContain('Blocked')
+    if (name !== 'popo') {
+      for (const tool of ['mcp__gmail__create_draft', 'mcp__gmail__update_draft', 'mcp__gmail__search_threads']) expect(await call($, lead, tool)).toBe('ran')
+    } else {
+      expect(await call($, lead, 'mcp__github__list_pull_requests')).toBe('ran')
+    }
   }
 })
 
