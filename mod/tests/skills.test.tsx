@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { SKILLS } from '../hooks/skills'
+import { equip, SKILLS } from '../hooks/skills'
 
 const COMPOSE = { model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as never
 
@@ -62,6 +62,25 @@ test("Ted's own skills ride in his system prompt", async ($, on) => {
   const persona = (await $.prompt.compose(COMPOSE)).sections.find(s => s.id === 'chief-of-staff:persona')?.text ?? ''
   for (const skill of SKILLS.ted!) expect(persona).toContain(skill)
   expect(persona).toContain('Never install a skill, plugin or connector')
+})
+
+test("Ted's skills block opens with loading the fable-playbook first; other members are unchanged", async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ted = equip('ted')
+  const first = 'Skills: first, before any other action in a task, load the fable-playbook skill with the Skill tool and follow it'
+  expect(ted.trimStart().startsWith(first)).toBe(true)
+  expect(ted).toContain("its 'before you say done' checks")
+  expect(ted.indexOf('fable-playbook')).toBeLessThan(ted.indexOf('Start with:'))
+  for (const skill of SKILLS.ted!) expect(ted).toContain(skill)
+  const persona = (await $.prompt.compose(COMPOSE)).sections.find(s => s.id === 'chief-of-staff:persona')?.text ?? ''
+  expect(persona).toContain(first)
+
+  for (const name of Object.keys(SKILLS).filter(n => n !== 'ted')) {
+    const block = equip(name)
+    expect(block).not.toContain('fable-playbook')
+    expect(block.trimStart().startsWith('Skills: before you start a task, look through the installed skills')).toBe(true)
+  }
 })
 
 test('Ama can load a skill, and a skill does not let her send', async ($, on) => {
