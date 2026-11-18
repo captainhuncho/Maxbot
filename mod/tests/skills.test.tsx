@@ -50,7 +50,7 @@ test('agents held to a tool list get the Skill tool', async ($, on) => {
     const hire = agents.find(a => a.name === name)!
     expect(hire.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'WebFetch', 'Agent', 'mcp__chief-of-staff__board', 'Skill'])
   }
-  for (const name of ['finance', 'marketing', 'support', 'sales']) {
+  for (const name of ['finance', 'marketing', 'support', 'sales', 'legal']) {
     const hire = agents.find(a => a.name === name)!
     for (const tool of ['Bash', 'Write', 'Edit']) expect(hire.disallowedTools).toContain(tool)
   }

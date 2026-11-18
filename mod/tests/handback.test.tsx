@@ -27,8 +27,10 @@ const call = async ($: Engine, agentId: string, tool: string) => String((await $
 
 // The report to the parent is the one thing a held agent must always be able to do.
 // SubagentHandback has no recipient: it can only reach the agent that started the run.
-const DRAFT = ['finance', 'marketing', 'support', 'sales']
-const HELD = ['ama', 'archivist', 'scout', 'popo', 'finance', 'marketing', 'support', 'sales', 'tester', 'designer']
+const DRAFT = ['finance', 'marketing', 'support', 'sales', 'legal']
+// Lawyer K drafts in the report only, so only these four save connector drafts.
+const SAVERS = DRAFT.filter(name => name !== 'legal')
+const HELD = ['ama', 'archivist', 'scout', 'popo', 'finance', 'marketing', 'support', 'sales', 'legal', 'tester', 'designer']
 
 test('every held agent and its helper can hand its report back, and still cannot send or write', async ($, on) => {
   base(on)
@@ -88,7 +90,9 @@ test('connector tools that reach connection strings, credentials, env vars or ke
   for (const name of [...DRAFT, 'ama', 'popo']) {
     const lead = await spawn($, `chief-of-staff:${name}`)
     for (const tool of secretish) expect(await call($, lead, tool)).toContain('Blocked')
-    if (name !== 'popo') {
+    if (name === 'legal') {
+      expect(await call($, lead, 'mcp__gmail__search_threads')).toBe('ran')
+    } else if (name !== 'popo') {
       for (const tool of ['mcp__gmail__create_draft', 'mcp__gmail__update_draft', 'mcp__gmail__search_threads']) expect(await call($, lead, tool)).toBe('ran')
     } else {
       expect(await call($, lead, 'mcp__github__list_pull_requests')).toBe('ran')
@@ -98,7 +102,7 @@ test('connector tools that reach connection strings, credentials, env vars or ke
 
 // A long run that ends with its report as plain text delivers nothing: every brief must say so, and Ted must chase it.
 const COMPOSE = { model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as never
-const MEMBERS = ['pho', 'ama', 'archivist', 'scout', 'popo', 'finance', 'marketing', 'support', 'sales', 'tester', 'designer', 'researcher', 'writer']
+const MEMBERS = ['pho', 'ama', 'archivist', 'scout', 'popo', 'finance', 'marketing', 'support', 'sales', 'legal', 'tester', 'designer', 'researcher', 'writer']
 
 test('every registered member is told its report reaches Ted only through SubagentHandback', async ($, on) => {
   const prompts: Record<string, string> = {}
@@ -128,6 +132,9 @@ test('every registered member is told its report reaches Ted only through Subage
   const persona = (await $.prompt.compose(COMPOSE)).sections.find(s => s.id === 'chief-of-staff:persona')?.text ?? ''
   expect(persona).toContain('When a specialist ends without delivering one, message that agent once')
   expect(persona).toContain('If it still does not arrive, tell Maxwell')
+  // Legal goes to Lawyer K, and Ted shows it as a draft, not legal advice.
+  expect(persona).toContain('goes to Lawyer K: chief-of-staff:legal')
+  expect(persona).toContain('not legal advice')
 })
 
 test('Popo re-review: secrets, read-looking changes, connector fetches and the Chrome tools are refused; keyword and secret-scanning reads still run', async ($, on) => {
@@ -160,7 +167,7 @@ test('Popo re-review: secrets, read-looking changes, connector fetches and the C
   }
 
   // Drafts still save, and "keyword" is not a key.
-  for (const name of [...DRAFT, 'ama']) {
+  for (const name of [...SAVERS, 'ama']) {
     const lead = await spawn($, `chief-of-staff:${name}`)
     expect(await call($, lead, 'mcp__gmail__create_draft')).toBe('ran')
     expect(await call($, lead, 'mcp__gmail__update_draft')).toBe('ran')
@@ -214,4 +221,29 @@ test('OAuth client reads and deletion or signed links are refused; access lists 
       expect(await call($, lead, tool)).toContain('Blocked')
     }
   }
+})
+
+test('Lawyer K reads and drafts in the report only: no shell, write, send, sign, accept, file or connector draft, and no secret reads', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const lead = await spawn($, 'chief-of-staff:legal')
+  const helper = await spawn($, 'general-purpose', lead)
+  const refused = [
+    'Bash', 'Write', 'Edit', 'NotebookEdit', 'SendMessage', 'Artifact',
+    'mcp__gmail__send_message', 'mcp__gmail__create_draft', 'mcp__gmail__update_draft', 'mcp__docs__update_draft',
+    'mcp__docusign__sign_document', 'mcp__docusign__send_envelope', 'mcp__docusign__create_envelope',
+    'mcp__stripe__accept_terms', 'mcp__companies__submit_filing', 'mcp__github__create_or_update_file', 'mcp__github__create_pull_request',
+    'mcp__claude-in-chrome__get_page_text',
+    'mcp__neon__get_connection_string', 'mcp__neon__list_credentials', 'mcp__vercel__get_project_env', 'mcp__supabase__get_publishable_keys', 'mcp__neon__get_realtime_secret',
+  ]
+  for (const id of [lead, helper]) {
+    for (const tool of refused) expect(await call($, id, tool)).toContain('Blocked')
+    for (const tool of ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'Skill', 'mcp__chief-of-staff__board', 'SubagentHandback', 'mcp__github__get_file_contents', 'mcp__gmail__search_threads']) {
+      expect(await call($, id, tool)).toBe('ran')
+    }
+  }
+  expect(await call($, lead, 'mcp__gmail__create_draft')).toContain('drafts in the report only')
+  // The report-only rule is Lawyer K's alone: Kojo still saves drafts.
+  expect(await call($, await spawn($, 'chief-of-staff:sales'), 'mcp__gmail__create_draft')).toBe('ran')
 })

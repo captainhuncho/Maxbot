@@ -41,6 +41,9 @@ const ALIAS: Record<string, string> = {
   mimi: 'marketing',
   paul: 'support',
   kojo: 'sales',
+  'lawyer k': 'legal',
+  'lawyer-k': 'legal',
+  lawyerk: 'legal',
   sam: 'tester',
   jessy: 'designer',
 }
@@ -53,7 +56,7 @@ const ownerTurn = atom({ plugin: 'chief-of-staff', key: 'ownerTurn' } as const, 
 const ownerTyped = atom({ plugin: 'chief-of-staff', key: 'ownerTyped' } as const, '')
 
 function memberKey(who: string | undefined): string {
-  const key = (who ?? '').trim().toLowerCase().replace(PREFIX, '')
+  const key = (who ?? '').trim().toLowerCase().replace(/\s+/g, ' ').replace(PREFIX, '')
   return ALIAS[key] ?? key
 }
 
@@ -175,7 +178,10 @@ export function registerLessons(on: On, members: string[], mask: (text: string) 
     const waiting = Object.entries(await read($, lessons)).flatMap(([who, list]) =>
       list.filter(l => l.pending).map(l => ({ who, id: l.id, text: l.text, quote: l.quote })),
     )
-    const [verb = '', name, number] = e.args.trim().toLowerCase().split(/\s+/)
+    // A name can be two words ("Lawyer K"): the number is the last word when it is a number.
+    const [verb = '', ...words] = e.args.trim().toLowerCase().split(/\s+/)
+    const number = words.length > 1 && /^#?\d+$/.test(words[words.length - 1]!) ? words.pop() : undefined
+    const name = words.join(' ') || undefined
     if (verb !== 'approve' && verb !== 'reject') {
       if (!waiting.length) return { text: 'No lessons are waiting for you.' }
       const lines = waiting.map(l => `${l.who} #${l.id}: ${l.text} (from your words: "${l.quote ?? ''}")`)

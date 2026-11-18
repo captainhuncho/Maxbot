@@ -11,6 +11,7 @@ Maxwell's AI team, led by **Ted**, the chief of staff. Maxbot is only the name o
 - **Ben**, finance: tracks invoices, bills, subscriptions and spend, and drafts invoices and reminders for Ted. Never pays, never sends; enforced in code. [BEN.md](BEN.md)
 - **Mimi**, marketing: plans content and campaigns and drafts posts, emails and page copy. Never posts, sends or spends; enforced in code. [MIMI.md](MIMI.md)
 - **Kojo**, sales: works out who buys, drafts pitches and outreach, and owns FloorTest's `docs/rollout/sales.md` (changes go through Pho as a PR). Never sends, posts or spends; enforced in code. [KOJO.md](KOJO.md)
+- **Lawyer K**, legal: reads contracts, terms, policies, licences, NDAs, platform rules and each project's legal pages, flags risks and gaps against Maxwell's rules, and drafts redlines and policy text in its report for Maxwell to review. An AI assistant, not legal advice. Never sends, signs, accepts, files or edits a legal page; enforced in code. [LAWYER-K.md](LAWYER-K.md)
 - **Paul**, customer support: sorts customer messages, drafts replies and help articles, reports repeat problems. Never sends, never refunds; enforced in code. [PAUL.md](PAUL.md)
 - **Sam**, tester: runs the checks and the app on every device size and reports bugs with steps to reproduce. Never fixes code. [SAM.md](SAM.md)
 - **Jessy**, designer: reviews screens and writes the design spec Pho builds from. Never changes code. [JESSY.md](JESSY.md)
