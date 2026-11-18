@@ -391,7 +391,7 @@ test("Lawyer K's brief: a draft from an AI assistant, not legal advice, and chec
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const hire = agents.find(a => a.name === 'legal') as { prompt: string; disallowedTools?: string[] }
-  for (const text of ['You are Lawyer K', 'Draft from an AI assistant, not legal advice.', 'For a qualified lawyer to check:', 'consent before tracking', 'App Store Review Guidelines', 'data retention', 'processor', 'open legal questions', 'edit a legal page', 'sign', 'accept terms', 'skip any signing, sending, contract-system (CLM) or Slack step']) {
+  for (const text of ['You are Lawyer K', 'Draft from an AI assistant, not legal advice.', 'For a qualified lawyer to check:', 'consent before tracking', 'App Store Review Guidelines', 'data retention', 'processor', 'open legal questions', 'edit a legal page', 'sign', 'accept terms', 'skip any signing, sending, contract-system (CLM) or Slack step', '/Users/maxwelladjavon/APP PROJECT/Maxbot/legal', 'legal/README.md first', 'never present an UNVERIFIED claim as settled']) {
     expect(hire.prompt).toContain(text)
   }
   for (const tool of ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Agent']) expect(hire.disallowedTools).toContain(tool)
