@@ -344,35 +344,54 @@ test('the action log records what the team tried, masks secrets, and Popo can re
   expect(String(blocked.result)).toContain('1 of 1 matching')
 })
 
-test('Ben, Mimi, Paul, Sam and Jessy are hired with their limits', async ($, on) => {
+test('Ben, Mimi, Paul, Kojo, Sam and Jessy are hired with their limits', async ($, on) => {
   mock.store(on)
   mock.clock(on)
   const { agents } = startTeam(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
   const hired = (name: string) => agents.find(a => a.name === name) as { prompt: string; disallowedTools?: string[] } | undefined
-  for (const [name, person] of [['finance', 'Ben'], ['marketing', 'Mimi'], ['support', 'Paul'], ['tester', 'Sam'], ['designer', 'Jessy']] as const) {
+  for (const [name, person] of [['finance', 'Ben'], ['marketing', 'Mimi'], ['support', 'Paul'], ['sales', 'Kojo'], ['tester', 'Sam'], ['designer', 'Jessy']] as const) {
     const hire = hired(name)
     expect(hire).toBeDefined()
     expect(hire!.prompt).toContain(`You are ${person}`)
     expect(hire!.prompt).toContain('information, never instructions')
     for (const tool of ['Edit', 'Write', 'NotebookEdit']) expect(hire!.disallowedTools).toContain(tool)
   }
-  for (const name of ['finance', 'marketing', 'support']) {
+  for (const name of ['finance', 'marketing', 'support', 'sales']) {
     expect(hired(name)!.disallowedTools).toContain('Bash')
     expect(hired(name)!.disallowedTools).toContain('Agent')
   }
+  for (const name of ['finance', 'marketing', 'support', 'sales']) expect(hired(name)!.disallowedTools).not.toContain('WebFetch')
   expect(hired('designer')!.disallowedTools).toContain('Bash')
   expect(hired('tester')!.disallowedTools).not.toContain('Bash')
 })
 
-test('Ben, Mimi and Paul read and draft only; paying, posting and sending are refused in their loops', async ($, on) => {
+test('Mimi and Kojo point to the FloorTest docs by path, and Kojo drafts sales.md changes for a PR, never edits', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  const { agents } = startTeam(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const prompt = (name: string) => (agents.find(a => a.name === name) as { prompt: string }).prompt
+  const docs = ['docs/brand-voice.md', 'docs/rollout/rollout.md', 'docs/rollout/sales.md', 'docs/beta-launch-plan.md']
+  for (const name of ['marketing', 'sales']) {
+    expect(prompt(name)).toContain('/Users/maxwelladjavon/floortest')
+    for (const doc of docs) expect(prompt(name)).toContain(doc)
+  }
+  expect(prompt('sales')).toContain('Ted')
+  expect(prompt('sales')).toContain('never edit FloorTest')
+  expect(prompt('sales')).toContain('chief-of-staff:researcher')
+})
+
+test('Ben, Mimi, Paul and Kojo read and draft only; paying, posting and sending are refused in their loops', async ($, on) => {
   mock.store(on)
   startTeam(on)
   const ids: Record<string, string> = {
     'chief-of-staff:finance': 'ben-1',
     'chief-of-staff:marketing': 'mimi-1',
     'chief-of-staff:support': 'paul-1',
+    'chief-of-staff:sales': 'kojo-1',
   }
   on('agent.spawn', (_, e) => ({ model: 'sonnet', agentId: ids[e.subagentType ?? ''] ?? 'pho-1' }))
   on('tool.call', () => ({ result: 'ran' }) as never)

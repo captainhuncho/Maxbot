@@ -102,7 +102,7 @@ test("a helper joins its parent's guard: Ama's, the draft agents' and Popo's", a
 
   const benHelper = await spawn($, 'general-purpose', await spawn($, 'chief-of-staff:finance'))
   expect(await call($, benHelper, 'mcp__stripe__create_refund')).toContain('Blocked')
-  expect(await call($, benHelper, 'Bash', 'ls')).toContain('may not use Bash')
+  expect(await call($, benHelper, 'Bash', 'ls')).toContain('reads and drafts only')
 
   const popoHelper = await spawn($, 'chief-of-staff:pho', await spawn($, 'chief-of-staff:popo'))
   expect(await call($, popoHelper, 'Edit')).toContain('Blocked')

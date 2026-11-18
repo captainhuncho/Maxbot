@@ -24,6 +24,7 @@ export const SKILLS: Record<string, string[]> = {
   finance: ['finance-billing-ops', 'customer-billing-ops', 'cost-tracking', 'finance:reconciliation', 'finance:variance-analysis', 'small-business:cash-flow-snapshot', 'small-business:invoice-chase'],
   marketing: ['marketing-campaign', 'content-engine', 'brand-voice', 'seo', 'marketing:campaign-plan', 'marketing:draft-content', 'small-business:social-content-engine'],
   support: ['customer-support:ticket-triage', 'customer-support:draft-response', 'customer-support:customer-research', 'customer-support:customer-escalation', 'customer-support:kb-article'],
+  sales: ['sales:account-research', 'sales:draft-outreach', 'sales:handle-objection', 'sales:competitive-intelligence', 'sales:create-an-asset', 'lead-intelligence', 'market-research', 'brand-voice'],
   tester: ['e2e-testing', 'browser-qa', 'accessibility', 'click-path-audit', 'ai-regression-testing', 'verification-loop'],
   designer: ['design-taste-frontend', 'ui-ux-pro-max', 'vercel-web-design-guidelines', 'frontend-design-direction', 'accessibility', 'apple-design', 'design:design-critique'],
 }

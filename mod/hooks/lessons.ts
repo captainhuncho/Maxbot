@@ -40,6 +40,7 @@ const ALIAS: Record<string, string> = {
   ben: 'finance',
   mimi: 'marketing',
   paul: 'support',
+  kojo: 'sales',
   sam: 'tester',
   jessy: 'designer',
 }
