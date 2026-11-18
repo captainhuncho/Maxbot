@@ -437,9 +437,15 @@ const DRAFT_DENY =
   /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|publish|post|schedule|refund|charge|transfer|payout|auth|login|token|password|secret|connection|credential|env|key(?!word)|create(?![_-]draft$)|access|deletion|presign|signed_url/i
 
 // A draft action that only reads (get_draft, list_drafts): still open to Lawyer K, as for Kojo.
-// A read-looking name that also writes (get_or_create_draft, read_and_update_draft) is not a read.
-const DRAFT_READ = /^(search|list|get|read|find|query|describe)([_-]|$)/i
-const DRAFT_WRITE = /create|update|save|write|set|put|insert|upsert/i
+// It is a read only when it starts with a read verb and every other word in its name is
+// on this list; any other word (create, edit, or_create, ...) makes it a write. Fails closed.
+const DRAFT_READ_VERB = /^(search|list|get|read|find|query|describe)$/
+const DRAFT_READ_WORDS = new Set(['draft', 'drafts', 'by', 'id', 'ids', 'all', 'thread', 'threads', 'message', 'messages', 'details', 'content', 'text'])
+
+function isDraftRead(action: string): boolean {
+  const [verb = '', ...rest] = action.toLowerCase().split(/[_-]+/)
+  return DRAFT_READ_VERB.test(verb) && rest.every(word => DRAFT_READ_WORDS.has(word))
+}
 
 const DRAFT_LOCAL = new Set(['Read', 'Grep', 'Glob', 'WebSearch', 'TodoWrite', 'ToolSearch', 'Skill', 'mcp__chief-of-staff__board', HANDBACK])
 
@@ -448,7 +454,7 @@ function draftGuard(tool: string, bans: string[], isReportOnly = false): string 
   if (tool === 'WebFetch' && !bans.includes(tool)) return undefined
   if (tool.startsWith(CHROME)) return `Blocked: this agent does not use Maxwell's browser (${tool}). Hand it to Ted.`
   const action = tool.split('__').pop() ?? ''
-  if (isReportOnly && /draft/i.test(action) && (!DRAFT_READ.test(action) || DRAFT_WRITE.test(action))) return `Blocked: Lawyer K drafts in the report only (${tool}). Put the draft in your report to Ted.`
+  if (isReportOnly && /draft/i.test(action) && !isDraftRead(action)) return `Blocked: Lawyer K drafts in the report only (${tool}). Put the draft in your report to Ted.`
   if (tool.startsWith('mcp__') && DRAFT_ALLOW.test(action) && !DRAFT_DENY.test(action)) return undefined
   return `Blocked: this agent reads and drafts only (${tool}). Hand it to Ted to ask Maxwell.`
 }

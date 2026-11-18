@@ -267,3 +267,24 @@ test('Lawyer K started as a helper by any agent still drafts in the report only,
     }
   }
 })
+
+test('Lawyer K: any draft action that is not a plain read is refused; plain draft reads still run', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const lead = await spawn($, 'chief-of-staff:legal')
+  const helper = await spawn($, 'general-purpose', lead)
+  const verbs = ['edit', 'patch', 'add', 'append', 'replace', 'overwrite', 'clear', 'discard', 'remove', 'apply']
+  for (const id of [lead, helper]) {
+    for (const verb of verbs) {
+      for (const tool of [`mcp__docs__${verb}_draft`, `mcp__docs__get_draft_and_${verb}`, `mcp__docs__${verb}-draft-text`]) {
+        expect(await call($, id, tool)).toContain('drafts in the report only')
+      }
+    }
+    for (const tool of ['mcp__gmail__get_draft', 'mcp__gmail__list_drafts', 'mcp__docs__search_drafts', 'mcp__docs__read_draft', 'mcp__docs__get-draft']) {
+      expect(await call($, id, tool)).toBe('ran')
+    }
+  }
+  // Kojo is unchanged: his draft saves still run.
+  expect(await call($, await spawn($, 'chief-of-staff:sales'), 'mcp__gmail__create_draft')).toBe('ran')
+})
