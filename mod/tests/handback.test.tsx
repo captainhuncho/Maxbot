@@ -247,6 +247,8 @@ test('Lawyer K reads and drafts in the report only: no shell, write, send, sign,
   // Reading drafts is not saving one: open to Lawyer K as for Kojo.
   for (const id of [lead, helper]) {
     for (const tool of ['mcp__gmail__get_draft', 'mcp__gmail__list_drafts', 'mcp__docs__search_drafts']) expect(await call($, id, tool)).toBe('ran')
+    // A read-looking name that also writes is a save.
+    for (const tool of ['mcp__docs__get_or_create_draft', 'mcp__docs__read_and_update_draft']) expect(await call($, id, tool)).toContain('drafts in the report only')
   }
   // The report-only rule is Lawyer K's alone: Kojo still saves drafts.
   expect(await call($, await spawn($, 'chief-of-staff:sales'), 'mcp__gmail__create_draft')).toBe('ran')

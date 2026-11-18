@@ -19,6 +19,7 @@ declare module 'claude-code' {
       tasks: Shaped<Task[]>
       amaLoops: string[]
       draftLoops: string[]
+      legalLoops: string[]
       popoLoops: string[]
       agentTypes: Record<string, string>
       readLoops: string[]
