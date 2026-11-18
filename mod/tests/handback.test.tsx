@@ -244,6 +244,24 @@ test('Lawyer K reads and drafts in the report only: no shell, write, send, sign,
     }
   }
   expect(await call($, lead, 'mcp__gmail__create_draft')).toContain('drafts in the report only')
+  // Reading drafts is not saving one: open to Lawyer K as for Kojo.
+  for (const id of [lead, helper]) {
+    for (const tool of ['mcp__gmail__get_draft', 'mcp__gmail__list_drafts', 'mcp__docs__search_drafts']) expect(await call($, id, tool)).toBe('ran')
+  }
   // The report-only rule is Lawyer K's alone: Kojo still saves drafts.
   expect(await call($, await spawn($, 'chief-of-staff:sales'), 'mcp__gmail__create_draft')).toBe('ran')
+})
+
+test('Lawyer K started as a helper by any agent still drafts in the report only, and so do its helpers', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  for (const parent of ['chief-of-staff:pho', 'chief-of-staff:tester', 'chief-of-staff:designer', 'chief-of-staff:researcher', 'chief-of-staff:writer']) {
+    const lawyer = await spawn($, 'chief-of-staff:legal', await spawn($, parent))
+    const helper = await spawn($, 'general-purpose', lawyer)
+    for (const id of [lawyer, helper]) {
+      for (const tool of ['mcp__gmail__create_draft', 'mcp__gmail__update_draft']) expect(await call($, id, tool)).toContain('drafts in the report only')
+      expect(await call($, id, 'mcp__gmail__get_draft')).toBe('ran')
+    }
+  }
 })
