@@ -448,12 +448,72 @@ const SCOUT_BLOCKS: [RegExp, string][] = [
   [/\b(npm|pnpm|yarn|bun|pip|pip3|apt|apt-get|yum|dnf|brew)\s+(install|i|add|remove|uninstall|update|upgrade|publish|run)\b/, 'installing or running scripts'],
   [AT('vercel|netlify|fly|flyctl|render|heroku|wrangler|railway|terraform|pulumi|ansible-playbook'), 'deploying or changing infrastructure'],
   [/\bcrontab\s+-[er]\b/, 'changing scheduled jobs'],
-  [/\b(printenv|env)\s*($|[;&|])|\bcat\b[^;&|]*\.env\b|(^|[\s/])\.env(\.(?!example\b)[\w.-]+)?(\s|$|[;&|])|\bsecrets?\b.*\b(get|show|cat|print|reveal)\b/i, 'touching secrets'],
+  [/\b(printenv|env)\s*($|[;&|])|\bcat\b[^;&|]*\.env\b|(^|[\s/:="'])\.env(\.(?!example\b)[\w.-]+)?(\s|$|[;&|"')])|\bsecrets?\b.*\b(get|show|cat|print|reveal)\b/i, 'touching secrets'],
   [/\bsudo\b/, 'running as root'],
 ]
 
+// The words a search looks for are not actions. In a plain grep, rg or git grep (the
+// program, simple flags, then one literal quoted pattern) the pattern is blanked before
+// SCOUT_BLOCKS judge the command, so `grep -E "vercel|\.env"` is read as the search it is.
+// The rest of the command, the files searched included, is judged as before. Anything
+// this cannot read with certainty is left as typed, so it stays blocked.
+const SEARCH = /^(grep|egrep|fgrep|rg)$/
+// Flags that take no value. Not -f (a pattern file), -e, -O or any long option.
+const SEARCH_FLAGS = /^-[inEFPGwxvclLHhosIRraqzUS]+$/
+// One whole quoted string that the shell passes on untouched: no expansion, no second string.
+const LITERAL = /^'[^']*'$|^"(?:[^"\\$]|\\[\s\S]|\$(?=[|)"\s]))*"$/
+// Outside the program position these mean grep may have been renamed, wrapped or looked up elsewhere.
+const SEARCH_ELSEWHERE = /grep|(^|[^a-z])rg([^a-z]|$)|PATH/i
+const BREAKS = ' \t\n;&|()'
+
+function withoutSearchPatterns(command: string): string {
+  if (/`|<</.test(command)) return command
+  const commands: { text: string; start: number }[][] = [[]]
+  let i = 0
+  while (i < command.length) {
+    const c = command[i]
+    if (BREAKS.includes(c)) {
+      if (c !== ' ' && c !== '\t') commands.push([])
+      i++
+      continue
+    }
+    const start = i
+    for (; i < command.length && !BREAKS.includes(command[i]); i++) {
+      const q = command[i]
+      if (q === '\\' || q === '#') return command
+      if (q !== "'" && q !== '"') continue
+      if (command[i - 1] === '$') return command
+      for (i++; i < command.length && command[i] !== q; i++) {
+        if (q === '"' && command[i] === '\\') i++
+        else if (q === '"' && command[i] === '$' && command[i + 1] === '(') return command
+      }
+      if (i >= command.length) return command
+    }
+    commands[commands.length - 1].push({ text: command.slice(start, i), start })
+  }
+  let seen = command
+  for (const words of commands) {
+    let at = 0
+    if (words[0]?.text === 'git') for (at = 1; words[at]?.text === '-C'; ) at += 2
+    const isSearch = at < words.length - 1 && (at ? words[at].text === 'grep' : SEARCH.test(words[at].text))
+    if (words.some((w, k) => !(isSearch && k === at) && SEARCH_ELSEWHERE.test(w.text))) return command
+    if (!isSearch) continue
+    do at++
+    while (words[at] && SEARCH_FLAGS.test(words[at].text))
+    const pattern = words[at]
+    if (pattern && LITERAL.test(pattern.text))
+      seen = seen.slice(0, pattern.start) + ' '.repeat(pattern.text.length) + seen.slice(pattern.start + pattern.text.length)
+  }
+  return seen
+}
+
+function readOnlyHit(command: string): [RegExp, string] | undefined {
+  const seen = withoutSearchPatterns(command)
+  return SCOUT_BLOCKS.find(([re]) => re.test(seen))
+}
+
 function scoutBlock(command: string): string | undefined {
-  const hit = SCOUT_BLOCKS.find(([re]) => re.test(command))
+  const hit = readOnlyHit(command)
   return hit && `Blocked: Frank is read-only, and ${hit[1]} is not reading. Report what you found to Ted with the next action instead.`
 }
 
@@ -484,7 +544,7 @@ function popoGuard(tool: string): string | undefined {
 }
 
 function popoShell(command: string): string | undefined {
-  const hit = SCOUT_BLOCKS.find(([re]) => re.test(command))
+  const hit = readOnlyHit(command)
   return hit && `Blocked: Popo is read-only, and ${hit[1]} is not reading. Send the finding to Ted with the fix and who should make it.`
 }
 
@@ -515,7 +575,7 @@ function readGuard(tool: string): string | undefined {
 }
 
 function readShell(command: string): string | undefined {
-  const hit = SCOUT_BLOCKS.find(([re]) => re.test(command))
+  const hit = readOnlyHit(command)
   return hit && `Blocked: this run is read-only, and ${hit[1]} is not reading. Report what you found to Ted with the next action instead.`
 }
 
