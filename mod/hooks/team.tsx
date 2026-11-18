@@ -52,6 +52,8 @@ const activity = atom({ plugin: 'chief-of-staff', key: 'teamActivity' } as const
 const runs = atom({ plugin: 'chief-of-staff', key: 'teamRuns' } as const, {} as Record<string, string>)
 const openMember = atom({ plugin: 'chief-of-staff', key: 'teamOpen' } as const, '')
 const tick = atom({ plugin: 'chief-of-staff', key: 'teamTick' } as const, 0)
+const handedBack = atom({ plugin: 'chief-of-staff', key: 'handedBack' } as const, [] as string[])
+const LOG_MAX = 1000
 
 export function ago(iso: string | undefined, nowMs: number): string {
   if (!iso) return ''
@@ -144,6 +146,18 @@ export function registerTeam(on: On) {
           ...(preview ? { preview } : {}),
           ...(id !== 'ted' ? { task: undefined } : {}),
         }))
+      }
+      // A specialist's run that ended without SubagentHandback: tell Maxwell and log it for Ted, once per run.
+      const agentId = e.agentId
+      if (agentId && id && id !== 'ted') {
+        const delivered = (await read($, handedBack)).includes(agentId)
+        await update($, handedBack, l => l.filter(a => a !== agentId))
+        if (!delivered && e.reason !== 'aborted') {
+          const name = ROSTER.find(m => m.id === id)?.name ?? id
+          $.ui.toast(`${name} ended with no report. Ted will ask once, then tell you.`)
+          const entry: LogEntry = { at: new Date().toISOString(), who: id, tool: 'SubagentHandback', detail: 'run ended', outcome: 'missing: ended with no report' }
+          await $.store.set('teamLog', await update($, teamLog, l => [...l, entry].slice(-LOG_MAX)))
+        }
       }
     } catch {
       // The pane never blocks a turn.

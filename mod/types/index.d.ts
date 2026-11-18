@@ -25,6 +25,7 @@ declare module 'claude-code' {
       lineage: Record<string, { root: string; bans: string[] }>
       helperCounts: Record<string, number>
       teamLog: LogEntry[]
+      handedBack: string[]
       lessons: Record<string, Lesson[]>
       ownerSaid: string[]
       ownerTurn: boolean
