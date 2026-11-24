@@ -71,8 +71,9 @@ test('the draft agents run only their listed local tools; Artifact, worktrees an
     for (const id of [lead, helper]) {
       for (const tool of open) expect(await call($, id, tool)).toBe('ran')
       for (const tool of closed) expect(await call($, id, tool)).toContain('Blocked')
-      // All four keep WebFetch for research; Kojo got his back (Maxwell, 2026-11-15).
-      expect(await call($, id, 'WebFetch')).toBe('ran')
+      // Ben, Mimi, Paul and Kojo keep WebFetch for research; Kojo got his back (Maxwell, 2026-11-15). Lawyer K does not.
+      if (name === 'legal') expect(await call($, id, 'WebFetch')).toContain('Blocked')
+      else expect(await call($, id, 'WebFetch')).toBe('ran')
     }
   }
 })
@@ -239,7 +240,7 @@ test('Lawyer K reads and drafts in the report only: no shell, write, send, sign,
   ]
   for (const id of [lead, helper]) {
     for (const tool of refused) expect(await call($, id, tool)).toContain('Blocked')
-    for (const tool of ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'Skill', 'mcp__chief-of-staff__board', 'SubagentHandback', 'mcp__github__get_file_contents', 'mcp__gmail__search_threads']) {
+    for (const tool of ['Read', 'Grep', 'Glob', 'WebSearch', 'Skill', 'mcp__chief-of-staff__board', 'SubagentHandback', 'mcp__github__get_file_contents', 'mcp__gmail__search_threads']) {
       expect(await call($, id, tool)).toBe('ran')
     }
   }
@@ -287,4 +288,21 @@ test('Lawyer K: any draft action that is not a plain read is refused; plain draf
   }
   // Kojo is unchanged: his draft saves still run.
   expect(await call($, await spawn($, 'chief-of-staff:sales'), 'mcp__gmail__create_draft')).toBe('ran')
+})
+
+test('Lawyer K cannot open a web address, whoever started it and in its helpers; WebSearch still runs', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  // A line planted in a contract could ask it to open an attacker's URL carrying what it read.
+  const direct = await spawn($, 'chief-of-staff:legal')
+  const viaPho = await spawn($, 'chief-of-staff:legal', await spawn($, 'chief-of-staff:pho'))
+  for (const lawyer of [direct, viaPho]) {
+    const helper = await spawn($, 'general-purpose', lawyer)
+    for (const id of [lawyer, helper]) {
+      expect(await call($, id, 'WebFetch')).toContain('Blocked')
+      expect(await call($, id, 'mcp__scrapling__fetch')).toContain('Blocked')
+      expect(await call($, id, 'WebSearch')).toBe('ran')
+    }
+  }
 })

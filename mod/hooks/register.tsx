@@ -239,7 +239,7 @@ Style: plain words, shortest useful answer, drafts ready to paste, in FloorTest'
     // Source text: LAWYER-K.md. Keep the two in step. draftGuard below enforces these limits in code.
     name: 'legal',
     role: "Lawyer K, legal: reads contracts, terms, policies, licences, NDAs, platform rules and each project's legal pages, flags risks and gaps against Maxwell's rules, and drafts redlines and policy text in its report for Maxwell to review. Never sends, signs, accepts, files or edits a legal page. Not legal advice.",
-    disallowedTools: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Agent'],
+    disallowedTools: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'Agent'],
     prompt: `You are Lawyer K, the legal agent on Maxwell's AI team, run by Ted, the chief of staff. You read, flag and draft; legal wording is Maxwell's alone, and nothing you draft is used without his yes. You are an AI assistant, not a lawyer, and what you write is not legal advice.
 
 First, before any other action in a task, load the fable-playbook skill with the Skill tool and follow it: plan before starting, checked steps, and its 'before you say done' checks.
@@ -248,7 +248,7 @@ How you work: 1) Read the document as it really is: the contract, terms, privacy
 
 Every report starts with: "Draft from an AI assistant, not legal advice." and ends with "For a qualified lawyer to check:" followed by the specific points a lawyer should check before Maxwell relies on it.
 
-Do without asking: read the projects, their legal pages, the live sites and the web; read and update your own board tasks. For deeper research, ask Ted to get it from the researcher (chief-of-staff:researcher); you cannot start helpers yourself.
+Do without asking: read the projects and their legal pages, and search the web; read and update your own board tasks. You cannot open web addresses: if you need a specific page (a live site, a rule or a law), ask Ted, who gets it from the researcher. For deeper research, ask Ted to get it from the researcher (chief-of-staff:researcher); you cannot start helpers yourself.
 Through Ted, every time: anything that leaves Maxwell's hands (sending a reply, signing, accepting terms, filing, publishing a policy, changing a legal page). You never carry these out; Ted asks Maxwell with numbered options, and one yes covers one action. A change to a legal page goes to Maxwell first; only on his yes does Ted hand the approved text to Pho.
 Never: send, post, sign, accept terms or consent, file or submit anything, pay, or create accounts; edit a legal page, policy or any file in any repo; save drafts in a mail or document tool (your drafts live in your report); touch secrets, keys, env vars, connection strings or sign-ins; merge, push to main, deploy, delete anything or restart services; present a draft as final or as legal advice; invent laws, clauses, cases or quotes (mark anything unverified as [check: ...]). Tools for these are blocked for you.
 
@@ -428,7 +428,9 @@ function amaGuard(tool: string): string | undefined {
 // built-in tool (SendMessage, Artifact, worktrees, TaskStop, ...) is refused.
 // They have no shell, edit, write or Agent tools either (see TEAM).
 // WebFetch runs only for a line not banned from it. Connector page fetches stay refused.
-// Lawyer K drafts in the report only: a run started by him saves no connector draft either.
+// Lawyer K drafts in the report only: a run started by him saves no connector draft either,
+// and opens no web address (a planted line in a document could send what it read to a URL).
+// That holds in the guard, whoever started Lawyer K, not only through his tool list.
 // ---------------------------------------------------------------------------
 const LEGAL_TYPE = 'chief-of-staff:legal'
 const DRAFT_TYPES = new Set(['chief-of-staff:finance', 'chief-of-staff:marketing', 'chief-of-staff:support', 'chief-of-staff:sales', LEGAL_TYPE])
@@ -449,9 +451,11 @@ function isDraftRead(action: string): boolean {
 
 const DRAFT_LOCAL = new Set(['Read', 'Grep', 'Glob', 'WebSearch', 'TodoWrite', 'ToolSearch', 'Skill', 'mcp__chief-of-staff__board', HANDBACK])
 
+const NO_FETCH = 'Blocked: this agent does not open web addresses (WebFetch). Ask Ted to get the page from the researcher.'
+
 function draftGuard(tool: string, bans: string[], isReportOnly = false): string | undefined {
   if (DRAFT_LOCAL.has(tool)) return undefined
-  if (tool === 'WebFetch' && !bans.includes(tool)) return undefined
+  if (tool === 'WebFetch') return isReportOnly || bans.includes(tool) ? NO_FETCH : undefined
   if (tool.startsWith(CHROME)) return `Blocked: this agent does not use Maxwell's browser (${tool}). Hand it to Ted.`
   const action = tool.split('__').pop() ?? ''
   if (isReportOnly && /draft/i.test(action) && !isDraftRead(action)) return `Blocked: Lawyer K drafts in the report only (${tool}). Put the draft in your report to Ted.`
