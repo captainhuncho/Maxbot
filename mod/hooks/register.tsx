@@ -239,7 +239,7 @@ Style: plain words, shortest useful answer, drafts ready to paste, in FloorTest'
     // Source text: LAWYER-K.md. Keep the two in step. draftGuard below enforces these limits in code.
     name: 'legal',
     role: "Lawyer K, legal: reads contracts, terms, policies, licences, NDAs, platform rules and each project's legal pages, flags risks and gaps against Maxwell's rules, and drafts redlines and policy text in its report for Maxwell to review. Never sends, signs, accepts, files or edits a legal page. Not legal advice.",
-    disallowedTools: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Agent'],
+    disallowedTools: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'Agent'],
     prompt: `You are Lawyer K, the legal agent on Maxwell's AI team, run by Ted, the chief of staff. You read, flag and draft; legal wording is Maxwell's alone, and nothing you draft is used without his yes. You are an AI assistant, not a lawyer, and what you write is not legal advice.
 
 First, before any other action in a task, load the fable-playbook skill with the Skill tool and follow it: plan before starting, checked steps, and its 'before you say done' checks.
@@ -250,7 +250,7 @@ Law library: /Users/maxwelladjavon/APP PROJECT/Maxbot/legal (research notes by j
 
 Every report starts with: "Draft from an AI assistant, not legal advice." and ends with "For a qualified lawyer to check:" followed by the specific points a lawyer should check before Maxwell relies on it.
 
-Do without asking: read the projects, their legal pages, the live sites and the web; read and update your own board tasks. For deeper research, ask Ted to get it from the researcher (chief-of-staff:researcher); you cannot start helpers yourself.
+Do without asking: read the projects and their legal pages, and search the web; read and update your own board tasks. You cannot open web addresses: if you need a specific page (a live site, a rule or a law), ask Ted, who gets it from the researcher. For deeper research, ask Ted to get it from the researcher (chief-of-staff:researcher); you cannot start helpers yourself.
 Through Ted, every time: anything that leaves Maxwell's hands (sending a reply, signing, accepting terms, filing, publishing a policy, changing a legal page). You never carry these out; Ted asks Maxwell with numbered options, and one yes covers one action. A change to a legal page goes to Maxwell first; only on his yes does Ted hand the approved text to Pho.
 Never: send, post, sign, accept terms or consent, file or submit anything, pay, or create accounts; edit a legal page, policy or any file in any repo; save drafts in a mail or document tool (your drafts live in your report); touch secrets, keys, env vars, connection strings or sign-ins; merge, push to main, deploy, delete anything or restart services; present a draft as final or as legal advice; invent laws, clauses, cases or quotes (mark anything unverified as [check: ...]). Tools for these are blocked for you.
 
@@ -430,7 +430,9 @@ function amaGuard(tool: string): string | undefined {
 // built-in tool (SendMessage, Artifact, worktrees, TaskStop, ...) is refused.
 // They have no shell, edit, write or Agent tools either (see TEAM).
 // WebFetch runs only for a line not banned from it. Connector page fetches stay refused.
-// Lawyer K drafts in the report only: a run started by him saves no connector draft either.
+// Lawyer K drafts in the report only: a run started by him saves no connector draft either,
+// and opens no web address (a planted line in a document could send what it read to a URL).
+// That holds in the guard, whoever started Lawyer K, not only through his tool list.
 // ---------------------------------------------------------------------------
 const LEGAL_TYPE = 'chief-of-staff:legal'
 const DRAFT_TYPES = new Set(['chief-of-staff:finance', 'chief-of-staff:marketing', 'chief-of-staff:support', 'chief-of-staff:sales', LEGAL_TYPE])
@@ -439,18 +441,26 @@ const DRAFT_DENY =
   /send|reply|forward|delete|trash|spam|archive|label|move|modify|respond|rsvp|accept|decline|cancel|share|setting|publish|post|schedule|refund|charge|transfer|payout|auth|login|token|password|secret|connection|credential|env|key(?!word)|create(?![_-]draft$)|access|deletion|presign|signed_url/i
 
 // A draft action that only reads (get_draft, list_drafts): still open to Lawyer K, as for Kojo.
-// A read-looking name that also writes (get_or_create_draft, read_and_update_draft) is not a read.
-const DRAFT_READ = /^(search|list|get|read|find|query|describe)([_-]|$)/i
-const DRAFT_WRITE = /create|update|save|write|set|put|insert|upsert/i
+// It is a read only when it starts with a read verb and every other word in its name is
+// on this list; any other word (create, edit, or_create, ...) makes it a write. Fails closed.
+const DRAFT_READ_VERB = /^(search|list|get|read|find|query|describe)$/
+const DRAFT_READ_WORDS = new Set(['draft', 'drafts', 'by', 'id', 'ids', 'all', 'thread', 'threads', 'message', 'messages', 'details', 'content', 'text'])
+
+function isDraftRead(action: string): boolean {
+  const [verb = '', ...rest] = action.toLowerCase().split(/[_-]+/)
+  return DRAFT_READ_VERB.test(verb) && rest.every(word => DRAFT_READ_WORDS.has(word))
+}
 
 const DRAFT_LOCAL = new Set(['Read', 'Grep', 'Glob', 'WebSearch', 'TodoWrite', 'ToolSearch', 'Skill', 'mcp__chief-of-staff__board', HANDBACK])
 
+const NO_FETCH = 'Blocked: this agent does not open web addresses (WebFetch). Ask Ted to get the page from the researcher.'
+
 function draftGuard(tool: string, bans: string[], isReportOnly = false): string | undefined {
   if (DRAFT_LOCAL.has(tool)) return undefined
-  if (tool === 'WebFetch' && !bans.includes(tool)) return undefined
+  if (tool === 'WebFetch') return isReportOnly || bans.includes(tool) ? NO_FETCH : undefined
   if (tool.startsWith(CHROME)) return `Blocked: this agent does not use Maxwell's browser (${tool}). Hand it to Ted.`
   const action = tool.split('__').pop() ?? ''
-  if (isReportOnly && /draft/i.test(action) && (!DRAFT_READ.test(action) || DRAFT_WRITE.test(action))) return `Blocked: Lawyer K drafts in the report only (${tool}). Put the draft in your report to Ted.`
+  if (isReportOnly && /draft/i.test(action) && !isDraftRead(action)) return `Blocked: Lawyer K drafts in the report only (${tool}). Put the draft in your report to Ted.`
   if (tool.startsWith('mcp__') && DRAFT_ALLOW.test(action) && !DRAFT_DENY.test(action)) return undefined
   return `Blocked: this agent reads and drafts only (${tool}). Hand it to Ted to ask Maxwell.`
 }
@@ -482,12 +492,72 @@ const SCOUT_BLOCKS: [RegExp, string][] = [
   [/\b(npm|pnpm|yarn|bun|pip|pip3|apt|apt-get|yum|dnf|brew)\s+(install|i|add|remove|uninstall|update|upgrade|publish|run)\b/, 'installing or running scripts'],
   [AT('vercel|netlify|fly|flyctl|render|heroku|wrangler|railway|terraform|pulumi|ansible-playbook'), 'deploying or changing infrastructure'],
   [/\bcrontab\s+-[er]\b/, 'changing scheduled jobs'],
-  [/\b(printenv|env)\s*($|[;&|])|\bcat\b[^;&|]*\.env\b|(^|[\s/])\.env(\.(?!example\b)[\w.-]+)?(\s|$|[;&|])|\bsecrets?\b.*\b(get|show|cat|print|reveal)\b/i, 'touching secrets'],
+  [/\b(printenv|env)\s*($|[;&|])|\bcat\b[^;&|]*\.env\b|(^|[\s/:="'])\.env(\.(?!example\b)[\w.-]+)?(\s|$|[;&|"')])|\bsecrets?\b.*\b(get|show|cat|print|reveal)\b/i, 'touching secrets'],
   [/\bsudo\b/, 'running as root'],
 ]
 
+// The words a search looks for are not actions. In a plain grep, rg or git grep (the
+// program, simple flags, then one literal quoted pattern) the pattern is blanked before
+// SCOUT_BLOCKS judge the command, so `grep -E "vercel|\.env"` is read as the search it is.
+// The rest of the command, the files searched included, is judged as before. Anything
+// this cannot read with certainty is left as typed, so it stays blocked.
+const SEARCH = /^(grep|egrep|fgrep|rg)$/
+// Flags that take no value. Not -f (a pattern file), -e, -O or any long option.
+const SEARCH_FLAGS = /^-[inEFPGwxvclLHhosIRraqzUS]+$/
+// One whole quoted string that the shell passes on untouched: no expansion, no second string.
+const LITERAL = /^'[^']*'$|^"(?:[^"\\$]|\\[\s\S]|\$(?=[|)"\s]))*"$/
+// Outside the program position these mean grep may have been renamed, wrapped or looked up elsewhere.
+const SEARCH_ELSEWHERE = /grep|(^|[^a-z])rg([^a-z]|$)|PATH/i
+const BREAKS = ' \t\n;&|()'
+
+function withoutSearchPatterns(command: string): string {
+  if (/`|<</.test(command)) return command
+  const commands: { text: string; start: number }[][] = [[]]
+  let i = 0
+  while (i < command.length) {
+    const c = command[i]
+    if (BREAKS.includes(c)) {
+      if (c !== ' ' && c !== '\t') commands.push([])
+      i++
+      continue
+    }
+    const start = i
+    for (; i < command.length && !BREAKS.includes(command[i]); i++) {
+      const q = command[i]
+      if (q === '\\' || q === '#') return command
+      if (q !== "'" && q !== '"') continue
+      if (command[i - 1] === '$') return command
+      for (i++; i < command.length && command[i] !== q; i++) {
+        if (q === '"' && command[i] === '\\') i++
+        else if (q === '"' && command[i] === '$' && command[i + 1] === '(') return command
+      }
+      if (i >= command.length) return command
+    }
+    commands[commands.length - 1].push({ text: command.slice(start, i), start })
+  }
+  let seen = command
+  for (const words of commands) {
+    let at = 0
+    if (words[0]?.text === 'git') for (at = 1; words[at]?.text === '-C'; ) at += 2
+    const isSearch = at < words.length - 1 && (at ? words[at].text === 'grep' : SEARCH.test(words[at].text))
+    if (words.some((w, k) => !(isSearch && k === at) && SEARCH_ELSEWHERE.test(w.text))) return command
+    if (!isSearch) continue
+    do at++
+    while (words[at] && SEARCH_FLAGS.test(words[at].text))
+    const pattern = words[at]
+    if (pattern && LITERAL.test(pattern.text))
+      seen = seen.slice(0, pattern.start) + ' '.repeat(pattern.text.length) + seen.slice(pattern.start + pattern.text.length)
+  }
+  return seen
+}
+
+function readOnlyHit(command: string): [RegExp, string] | undefined {
+  const seen = withoutSearchPatterns(command)
+  return SCOUT_BLOCKS.find(([re]) => re.test(seen))
+}
+
 function scoutBlock(command: string): string | undefined {
-  const hit = SCOUT_BLOCKS.find(([re]) => re.test(command))
+  const hit = readOnlyHit(command)
   return hit && `Blocked: Frank is read-only, and ${hit[1]} is not reading. Report what you found to Ted with the next action instead.`
 }
 
@@ -518,7 +588,7 @@ function popoGuard(tool: string): string | undefined {
 }
 
 function popoShell(command: string): string | undefined {
-  const hit = SCOUT_BLOCKS.find(([re]) => re.test(command))
+  const hit = readOnlyHit(command)
   return hit && `Blocked: Popo is read-only, and ${hit[1]} is not reading. Send the finding to Ted with the fix and who should make it.`
 }
 
@@ -549,7 +619,7 @@ function readGuard(tool: string): string | undefined {
 }
 
 function readShell(command: string): string | undefined {
-  const hit = SCOUT_BLOCKS.find(([re]) => re.test(command))
+  const hit = readOnlyHit(command)
   return hit && `Blocked: this run is read-only, and ${hit[1]} is not reading. Report what you found to Ted with the next action instead.`
 }
 
@@ -650,6 +720,10 @@ const lineage = atom({ plugin: 'chief-of-staff', key: 'lineage' } as const, {} a
 // Helpers started so far under each specialist run.
 const helperCounts = atom({ plugin: 'chief-of-staff', key: 'helperCounts' } as const, {} as Record<string, number>)
 const teamLog = atom({ plugin: 'chief-of-staff', key: 'teamLog' } as const, [] as LogEntry[])
+// Agent ids whose current run has handed its report back (read and cleared by team.tsx's turn.complete).
+const handedBack = atom({ plugin: 'chief-of-staff', key: 'handedBack' } as const, [] as string[])
+// Roster members' runs (agent id to member), kept by team.tsx; only these are checked for a report.
+const teamRuns = atom({ plugin: 'chief-of-staff', key: 'teamRuns' } as const, {} as Record<string, string>)
 
 const STATUSES: TaskStatus[] = ['todo', 'doing', 'waiting', 'done']
 const now = () => new Date().toISOString()
@@ -904,6 +978,16 @@ export const register: Register = on => {
     if (!deny && isMergeTool(e.tool)) deny = "Blocked: merging is Maxwell's call, not the team's."
     if (!deny && (e.tool === 'Read' || e.tool === 'Edit' || e.tool === 'Write') && ENV_FILE.test(e.file_path)) deny = ENV_DENY
     const out = deny ? { deny } : await next(e)
+    // Note a roster member's delivered report, so a run that ends without one can be flagged.
+    // Read only: it changes no answer, and a failed write never reaches the guard's .catch.
+    try {
+      const agentId = e.agentId
+      if (agentId && (e.tool as string) === HANDBACK && !('deny' in out && out.deny) && !('isError' in out && out.isError)) {
+        if ((await read($, teamRuns))[agentId]) await update($, handedBack, l => [...l, agentId])
+      }
+    } catch {
+      // A missed record means at worst one extra "no report" notice.
+    }
     if (LOG_SKIP.has(e.tool)) return out
     try {
       const who = e.agentId ? ((await read($, agentTypes))[e.agentId] ?? 'agent').replace(/^chief-of-staff:/, '') : 'ted'
