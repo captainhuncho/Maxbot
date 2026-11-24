@@ -25,6 +25,7 @@ export const SKILLS: Record<string, string[]> = {
   marketing: ['marketing-campaign', 'content-engine', 'brand-voice', 'seo', 'marketing:campaign-plan', 'marketing:draft-content', 'small-business:social-content-engine'],
   support: ['customer-support:ticket-triage', 'customer-support:draft-response', 'customer-support:customer-research', 'customer-support:customer-escalation', 'customer-support:kb-article'],
   sales: ['sales:account-research', 'sales:draft-outreach', 'sales:handle-objection', 'sales:competitive-intelligence', 'sales:create-an-asset', 'lead-intelligence', 'market-research', 'brand-voice'],
+  legal: ['legal:review-contract', 'legal:triage-nda', 'legal:compliance-check', 'legal:legal-risk-assessment', 'legal:vendor-check', 'commercial-legal:nda-review', 'commercial-legal:saas-msa-review', 'commercial-legal:vendor-agreement-review'],
   tester: ['e2e-testing', 'browser-qa', 'accessibility', 'click-path-audit', 'ai-regression-testing', 'verification-loop'],
   designer: ['design-taste-frontend', 'ui-ux-pro-max', 'vercel-web-design-guidelines', 'frontend-design-direction', 'accessibility', 'apple-design', 'design:design-critique'],
 }

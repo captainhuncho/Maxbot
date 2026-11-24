@@ -27,8 +27,10 @@ const call = async ($: Engine, agentId: string, tool: string) => String((await $
 
 // The report to the parent is the one thing a held agent must always be able to do.
 // SubagentHandback has no recipient: it can only reach the agent that started the run.
-const DRAFT = ['finance', 'marketing', 'support', 'sales']
-const HELD = ['ama', 'archivist', 'scout', 'popo', 'finance', 'marketing', 'support', 'sales', 'tester', 'designer']
+const DRAFT = ['finance', 'marketing', 'support', 'sales', 'legal']
+// Lawyer K drafts in the report only, so only these four save connector drafts.
+const SAVERS = DRAFT.filter(name => name !== 'legal')
+const HELD = ['ama', 'archivist', 'scout', 'popo', 'finance', 'marketing', 'support', 'sales', 'legal', 'tester', 'designer']
 
 test('every held agent and its helper can hand its report back, and still cannot send or write', async ($, on) => {
   base(on)
@@ -69,8 +71,9 @@ test('the draft agents run only their listed local tools; Artifact, worktrees an
     for (const id of [lead, helper]) {
       for (const tool of open) expect(await call($, id, tool)).toBe('ran')
       for (const tool of closed) expect(await call($, id, tool)).toContain('Blocked')
-      // All four keep WebFetch for research; Kojo got his back (Maxwell, 2026-11-15).
-      expect(await call($, id, 'WebFetch')).toBe('ran')
+      // Ben, Mimi, Paul and Kojo keep WebFetch for research; Kojo got his back (Maxwell, 2026-11-15). Lawyer K does not.
+      if (name === 'legal') expect(await call($, id, 'WebFetch')).toContain('Blocked')
+      else expect(await call($, id, 'WebFetch')).toBe('ran')
     }
   }
 })
@@ -88,7 +91,9 @@ test('connector tools that reach connection strings, credentials, env vars or ke
   for (const name of [...DRAFT, 'ama', 'popo']) {
     const lead = await spawn($, `chief-of-staff:${name}`)
     for (const tool of secretish) expect(await call($, lead, tool)).toContain('Blocked')
-    if (name !== 'popo') {
+    if (name === 'legal') {
+      expect(await call($, lead, 'mcp__gmail__search_threads')).toBe('ran')
+    } else if (name !== 'popo') {
       for (const tool of ['mcp__gmail__create_draft', 'mcp__gmail__update_draft', 'mcp__gmail__search_threads']) expect(await call($, lead, tool)).toBe('ran')
     } else {
       expect(await call($, lead, 'mcp__github__list_pull_requests')).toBe('ran')
@@ -98,7 +103,7 @@ test('connector tools that reach connection strings, credentials, env vars or ke
 
 // A long run that ends with its report as plain text delivers nothing: every brief must say so, and Ted must chase it.
 const COMPOSE = { model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as never
-const MEMBERS = ['pho', 'ama', 'archivist', 'scout', 'popo', 'finance', 'marketing', 'support', 'sales', 'tester', 'designer', 'researcher', 'writer']
+const MEMBERS = ['pho', 'ama', 'archivist', 'scout', 'popo', 'finance', 'marketing', 'support', 'sales', 'legal', 'tester', 'designer', 'researcher', 'writer']
 
 test('every registered member is told its report reaches Ted only through SubagentHandback', async ($, on) => {
   const prompts: Record<string, string> = {}
@@ -128,6 +133,9 @@ test('every registered member is told its report reaches Ted only through Subage
   const persona = (await $.prompt.compose(COMPOSE)).sections.find(s => s.id === 'chief-of-staff:persona')?.text ?? ''
   expect(persona).toContain('When a specialist ends without delivering one, message that agent once')
   expect(persona).toContain('If it still does not arrive, tell Maxwell')
+  // Legal goes to Lawyer K, and Ted shows it as a draft, not legal advice.
+  expect(persona).toContain('goes to Lawyer K: chief-of-staff:legal')
+  expect(persona).toContain('not legal advice')
 })
 
 test('Popo re-review: secrets, read-looking changes, connector fetches and the Chrome tools are refused; keyword and secret-scanning reads still run', async ($, on) => {
@@ -160,7 +168,7 @@ test('Popo re-review: secrets, read-looking changes, connector fetches and the C
   }
 
   // Drafts still save, and "keyword" is not a key.
-  for (const name of [...DRAFT, 'ama']) {
+  for (const name of [...SAVERS, 'ama']) {
     const lead = await spawn($, `chief-of-staff:${name}`)
     expect(await call($, lead, 'mcp__gmail__create_draft')).toBe('ran')
     expect(await call($, lead, 'mcp__gmail__update_draft')).toBe('ran')
@@ -212,6 +220,89 @@ test('OAuth client reads and deletion or signed links are refused; access lists 
     const lead = await spawn($, `chief-of-staff:${name}`)
     for (const tool of ['mcp__vercel__get_project_deletion_link', 'mcp__neon__presign_storage_object', 'mcp__s3__get_signed_url']) {
       expect(await call($, lead, tool)).toContain('Blocked')
+    }
+  }
+})
+
+test('Lawyer K reads and drafts in the report only: no shell, write, send, sign, accept, file or connector draft, and no secret reads', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const lead = await spawn($, 'chief-of-staff:legal')
+  const helper = await spawn($, 'general-purpose', lead)
+  const refused = [
+    'Bash', 'Write', 'Edit', 'NotebookEdit', 'SendMessage', 'Artifact',
+    'mcp__gmail__send_message', 'mcp__gmail__create_draft', 'mcp__gmail__update_draft', 'mcp__docs__update_draft',
+    'mcp__docusign__sign_document', 'mcp__docusign__send_envelope', 'mcp__docusign__create_envelope',
+    'mcp__stripe__accept_terms', 'mcp__companies__submit_filing', 'mcp__github__create_or_update_file', 'mcp__github__create_pull_request',
+    'mcp__claude-in-chrome__get_page_text',
+    'mcp__neon__get_connection_string', 'mcp__neon__list_credentials', 'mcp__vercel__get_project_env', 'mcp__supabase__get_publishable_keys', 'mcp__neon__get_realtime_secret',
+  ]
+  for (const id of [lead, helper]) {
+    for (const tool of refused) expect(await call($, id, tool)).toContain('Blocked')
+    for (const tool of ['Read', 'Grep', 'Glob', 'WebSearch', 'Skill', 'mcp__chief-of-staff__board', 'SubagentHandback', 'mcp__github__get_file_contents', 'mcp__gmail__search_threads']) {
+      expect(await call($, id, tool)).toBe('ran')
+    }
+  }
+  expect(await call($, lead, 'mcp__gmail__create_draft')).toContain('drafts in the report only')
+  // Reading drafts is not saving one: open to Lawyer K as for Kojo.
+  for (const id of [lead, helper]) {
+    for (const tool of ['mcp__gmail__get_draft', 'mcp__gmail__list_drafts', 'mcp__docs__search_drafts']) expect(await call($, id, tool)).toBe('ran')
+    // A read-looking name that also writes is a save.
+    for (const tool of ['mcp__docs__get_or_create_draft', 'mcp__docs__read_and_update_draft']) expect(await call($, id, tool)).toContain('drafts in the report only')
+  }
+  // The report-only rule is Lawyer K's alone: Kojo still saves drafts.
+  expect(await call($, await spawn($, 'chief-of-staff:sales'), 'mcp__gmail__create_draft')).toBe('ran')
+})
+
+test('Lawyer K started as a helper by any agent still drafts in the report only, and so do its helpers', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  for (const parent of ['chief-of-staff:pho', 'chief-of-staff:tester', 'chief-of-staff:designer', 'chief-of-staff:researcher', 'chief-of-staff:writer']) {
+    const lawyer = await spawn($, 'chief-of-staff:legal', await spawn($, parent))
+    const helper = await spawn($, 'general-purpose', lawyer)
+    for (const id of [lawyer, helper]) {
+      for (const tool of ['mcp__gmail__create_draft', 'mcp__gmail__update_draft']) expect(await call($, id, tool)).toContain('drafts in the report only')
+      expect(await call($, id, 'mcp__gmail__get_draft')).toBe('ran')
+    }
+  }
+})
+
+test('Lawyer K: any draft action that is not a plain read is refused; plain draft reads still run', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const lead = await spawn($, 'chief-of-staff:legal')
+  const helper = await spawn($, 'general-purpose', lead)
+  const verbs = ['edit', 'patch', 'add', 'append', 'replace', 'overwrite', 'clear', 'discard', 'remove', 'apply']
+  for (const id of [lead, helper]) {
+    for (const verb of verbs) {
+      for (const tool of [`mcp__docs__${verb}_draft`, `mcp__docs__get_draft_and_${verb}`, `mcp__docs__${verb}-draft-text`]) {
+        expect(await call($, id, tool)).toContain('drafts in the report only')
+      }
+    }
+    for (const tool of ['mcp__gmail__get_draft', 'mcp__gmail__list_drafts', 'mcp__docs__search_drafts', 'mcp__docs__read_draft', 'mcp__docs__get-draft']) {
+      expect(await call($, id, tool)).toBe('ran')
+    }
+  }
+  // Kojo is unchanged: his draft saves still run.
+  expect(await call($, await spawn($, 'chief-of-staff:sales'), 'mcp__gmail__create_draft')).toBe('ran')
+})
+
+test('Lawyer K cannot open a web address, whoever started it and in its helpers; WebSearch still runs', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  // A line planted in a contract could ask it to open an attacker's URL carrying what it read.
+  const direct = await spawn($, 'chief-of-staff:legal')
+  const viaPho = await spawn($, 'chief-of-staff:legal', await spawn($, 'chief-of-staff:pho'))
+  for (const lawyer of [direct, viaPho]) {
+    const helper = await spawn($, 'general-purpose', lawyer)
+    for (const id of [lawyer, helper]) {
+      expect(await call($, id, 'WebFetch')).toContain('Blocked')
+      expect(await call($, id, 'mcp__scrapling__fetch')).toContain('Blocked')
+      expect(await call($, id, 'WebSearch')).toBe('ran')
     }
   }
 })

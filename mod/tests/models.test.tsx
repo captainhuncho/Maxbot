@@ -12,6 +12,7 @@ const EXPECTED: Record<string, string> = {
   marketing: 'sonnet',
   support: 'sonnet',
   sales: 'sonnet',
+  legal: 'sonnet',
   writer: 'sonnet',
   researcher: 'sonnet',
   scout: 'haiku',

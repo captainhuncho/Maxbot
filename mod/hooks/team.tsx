@@ -29,6 +29,7 @@ const ROSTER: Member[] = [
   { id: 'marketing', name: 'Mimi', avatar: '📣', title: 'Marketing', owners: ['mimi', 'marketing'], agent: 'marketing' },
   { id: 'support', name: 'Paul', avatar: '💬', title: 'Customer support', owners: ['paul', 'support'], agent: 'support' },
   { id: 'sales', name: 'Kojo', avatar: '🤝', title: 'Sales', owners: ['kojo', 'sales'], agent: 'sales' },
+  { id: 'legal', name: 'Lawyer K', avatar: '⚖️', title: 'Legal', owners: ['lawyer-k', 'lawyer k', 'legal'], agent: 'legal' },
   { id: 'tester', name: 'Sam', avatar: '🧪', title: 'Tester', owners: ['sam', 'tester', 'qa'], agent: 'tester' },
   { id: 'designer', name: 'Jessy', avatar: '🎨', title: 'Designer', owners: ['jessy', 'designer'], agent: 'designer' },
   { id: 'researcher', name: 'Researcher', avatar: '🔎', title: 'Research', owners: ['researcher'], agent: 'researcher' },

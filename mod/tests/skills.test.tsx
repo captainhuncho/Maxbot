@@ -42,6 +42,18 @@ test('every agent is equipped with its skills and told a skill is never permissi
   expect(agents.find(a => a.name === 'popo')!.prompt).toContain('security skill')
 })
 
+test("Lawyer K's prompt loads the fable-playbook first, before its skills block (Maxwell, 2026-11-18)", async ($, on) => {
+  const { agents } = base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  const prompt = agents.find(a => a.name === 'legal')!.prompt
+  const first = 'First, before any other action in a task, load the fable-playbook skill with the Skill tool and follow it'
+  expect(prompt).toContain(first)
+  expect(prompt).toContain("its 'before you say done' checks")
+  expect(prompt.indexOf(first)).toBeLessThan(prompt.indexOf('Start with:'))
+  expect(prompt).toContain('skip any signing, sending, contract-system (CLM) or Slack step')
+})
+
 test('agents held to a tool list get the Skill tool', async ($, on) => {
   const { agents } = base(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -50,7 +62,7 @@ test('agents held to a tool list get the Skill tool', async ($, on) => {
     const hire = agents.find(a => a.name === name)!
     expect(hire.tools).toEqual(['Read', 'Glob', 'Grep', 'Bash', 'WebFetch', 'Agent', 'mcp__chief-of-staff__board', 'Skill'])
   }
-  for (const name of ['finance', 'marketing', 'support', 'sales']) {
+  for (const name of ['finance', 'marketing', 'support', 'sales', 'legal']) {
     const hire = agents.find(a => a.name === name)!
     for (const tool of ['Bash', 'Write', 'Edit']) expect(hire.disallowedTools).toContain(tool)
   }
