@@ -69,7 +69,8 @@ test('the draft agents run only their listed local tools; Artifact, worktrees an
     for (const id of [lead, helper]) {
       for (const tool of open) expect(await call($, id, tool)).toBe('ran')
       for (const tool of closed) expect(await call($, id, tool)).toContain('Blocked')
-      // No web addresses: a planted line could send what they read to a URL (Maxwell, 2026-11-24).
+      // No web addresses: a planted line could send what they read to a URL. Proposed 2026-11-24;
+      // this takes back Kojo's WebFetch from 2026-11-15, pending Maxwell's decision on Kojo.
       expect(await call($, id, 'WebFetch')).toContain('Blocked')
     }
   }
