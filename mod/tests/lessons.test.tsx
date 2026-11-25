@@ -221,3 +221,23 @@ test('/lesson from anything but Maxwell typing decides nothing: plugins, schedul
   expect(spawned[0]).toBe('Check again')
   expect(String((await $.tool.call({ tool: LESSONS, action: 'list' } as never)).result)).toContain('waiting for Maxwell')
 })
+
+test('a two-word name with a space works: "Lawyer K" in a proposal, the pane and /lesson approve', async ($, on) => {
+  const { spawned } = base(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await prompt($, 'Lawyer K, always check the cookie policy against the code from now on.')
+
+  expect(String((await propose($, 'Lawyer  K', 'Check the cookie policy against the code.', 'always check the cookie policy against the code')).result)).toContain('proposed for legal')
+  const ui = await $.ui.mount({ ...TEAM, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /Lesson for Lawyer K, waiting for you/ })).toBeDefined()
+  await ui.unmount()
+
+  expect(String((await lesson($, 'approve lawyer k 7')).text)).toContain('No lesson waiting under that name and number')
+  expect(String((await lesson($, 'approve Lawyer K #1')).text)).toContain('Approved: legal #1')
+  await $.agent.spawn({ prompt: 'Read the terms', subagentType: 'chief-of-staff:legal' } as never)
+  expect(spawned[0]).toContain('- Check the cookie policy against the code.')
+
+  for (const who of ['lawyer-k', 'Lawyer K', 'chief-of-staff:legal']) {
+    expect(String((await $.tool.call({ tool: LESSONS, action: 'list', who } as never)).result)).toContain('Check the cookie policy')
+  }
+})
