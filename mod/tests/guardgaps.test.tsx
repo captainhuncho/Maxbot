@@ -345,3 +345,140 @@ test("Ted keeps SendMessage and the session tools; so do agents outside those th
   const other = await spawn($, 'general-purpose')
   expect(await tool($, 'SendMessage', other)).toBe('ran')
 })
+
+// ---- Popo's review of PR 61: bypasses written as failing tests first ----
+
+test('a git or rg segment cannot carry a refused program: aliases, pagers, foreach, -x, --pre', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, [
+      `git -c alias.x='!rm -rf /d' x`,
+      `git -c alias.d='!vercel deploy --prod' d`,
+      `git -c core.pager='rm -rf x' log`,
+      `git submodule foreach 'rm -rf x'`,
+      `git rebase -x 'rm -rf x'`,
+      `git rebase --exec 'vercel deploy' main`,
+      `git filter-branch --tree-filter 'rm -rf x' HEAD`,
+      `git bisect run sh -c 'rm -rf x'`,
+      `rg --pre 'rm -rf x' p .`,
+      `git -c credential.helper='!rm -rf x' fetch`,
+    ], id)
+    await expectRuns($, [
+      'git commit -m "docs: rm -rf is blocked"',
+      'git commit -m "docs: --no-verify is blocked"',
+      `git commit -am 'docs: git push --force and vercel deploy are blocked'`,
+      'git commit --message "docs: rm -rf is blocked" --no-edit',
+      'git commit -F msg.txt',
+      'gh pr create --title "rm -rf docs" --body "vercel deploy and wrangler deploy"',
+      `git commit -m "$(cat <<'EOF'\nfix: tidy\n\nvercel deploy and rm -rf are blocked\nEOF\n)"`,
+      'git rm -r --cached build',
+    ], id)
+  }
+})
+
+test('gh workflow run of a deploy is found wherever gh sits in the segment', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, [
+      'bash -c "gh workflow run deploy.yml"',
+      'sudo gh workflow run deploy.yml',
+      'sudo -u deploy gh workflow run deploy.yml',
+      'env X=1 gh workflow run deploy.yml',
+      'GH_TOKEN=x gh workflow run release.yml',
+      'echo deploy.yml | xargs gh workflow run',
+      'xargs gh workflow run deploy.yml',
+      'gh -R o/r workflow run deploy.yml',
+      'command gh workflow run "Deploy prod"',
+      'env gh api repos/o/r/actions/workflows/deploy.yml/dispatches -f ref=main',
+      'sudo gh api repos/o/r/dispatches -f event_type=deploy',
+    ], id)
+  }
+})
+
+test('git config tricks are refused: aliases, remote and push rewrites, a git user named git', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, [
+      `git -c alias.p='push -f' p`,
+      `git -c alias.c='commit --no-verify' c`,
+      `git -c remote.origin.push='+HEAD' push origin`,
+      `git -c push.default=matching push`,
+      `git -c include.path=/tmp/x log`,
+      `git --config-env=alias.p=ALIASVAR p`,
+      `git config alias.pf 'push -f'`,
+      `git config --global alias.pf 'push -f'`,
+      `git config core.hooksPath /dev/null`,
+      `git config remote.origin.push +HEAD`,
+      `git config --add include.path /tmp/x`,
+      'sudo -u git git push -f origin x',
+      'git p -f origin x',
+      'git pf origin x --force',
+    ], id)
+    await expectRuns($, ['git config user.name', 'git config --get core.editor', 'git config --list', 'git -c user.name=x log', 'git lfs ls-files'], id)
+  }
+})
+
+test('Pho, researcher and writer are refused every session, trigger, schedule and hand-off tool, one by one', async ($, on) => {
+  base(on)
+  await start($)
+  const refused = [
+    'mcp__ccd_session__hand_off_to_session',
+    'mcp__ccd_session__move_to_cloud',
+    'mcp__claude-code-remote__create_trigger',
+    'mcp__claude-code-remote__fire_trigger',
+    'mcp__claude-code-remote__send_later',
+    'mcp__claude-code-remote__update_trigger',
+    'mcp__claude-code-remote__delete_trigger',
+    'mcp__scheduled-tasks__create_scheduled_task',
+    'mcp__scheduled-tasks__run_scheduled_task',
+    'mcp__scheduled-tasks__update_scheduled_task',
+    'mcp__ccd_session_mgmt__set_session_permission_mode',
+    'mcp__ccd_session_mgmt__stop_session',
+    'mcp__claude-code-remote__interrupt_session',
+    'mcp__claude-code-remote__archive_session',
+    'mcp__ccd_session_mgmt__delete_session',
+    'mcp__ccd_session_mgmt__send_message',
+    'mcp__ccd_sidebar__move_sessions',
+    'SendMessage',
+  ]
+  const allowed = ['mcp__claude-code-remote__list_sessions', 'mcp__ccd_session_mgmt__get_session', 'mcp__scheduled-tasks__list_scheduled_tasks', 'mcp__claude-code-remote__get_trigger', 'SubagentHandback']
+  for (const type of ['pho', 'researcher', 'writer']) {
+    const root = await spawn($, `chief-of-staff:${type}`)
+    const helper = await spawn($, 'general-purpose', root)
+    for (const id of [root, helper]) {
+      for (const name of refused) expect([type, name, await tool($, name, id)]).toEqual([type, name, expect.stringContaining('Blocked')])
+      for (const name of allowed) expect([type, name, await tool($, name, id)]).toEqual([type, name, 'ran'])
+    }
+  }
+})
+
+test('names that only look like a deploy tool run: npm view, which, cd into a folder', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectRuns($, ['npm view vercel', 'which vercel', 'cd docs/vercel', 'cd ./docs/vercel && ls', 'ls docs/netlify', 'npm view wrangler version'], id)
+    await expectBlocked($, ['npx vercel', 'pnpm dlx vercel --prod', 'env X=1 vercel', 'sudo vercel', 'pnpm rm -r pkg'], id)
+  }
+})
+
+test('gh api writes to git refs, contents and branches are refused', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, [
+      'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc -F force=true',
+      'gh api --method PATCH repos/o/r/git/refs/heads/x -f sha=abc',
+      'gh api --method=DELETE repos/o/r/git/refs/heads/x',
+      'gh api -X DELETE repos/o/r/git/refs/tags/v1',
+      'gh api -XPUT repos/o/r/contents/README.md -f message=x',
+      'gh api -X put repos/o/r/contents/a.txt',
+      'gh api -X DELETE repos/o/r/branches/x/protection',
+      'gh api -X PUT repos/o/r/branches/main/protection',
+      'sudo gh api -X DELETE repos/o/r/git/refs/heads/x',
+    ], id)
+    await expectRuns($, ['gh api repos/o/r/git/refs/heads/main', 'gh api repos/o/r/contents/README.md', 'gh api repos/o/r/branches', 'gh api -X GET repos/o/r/branches'], id)
+  }
+})

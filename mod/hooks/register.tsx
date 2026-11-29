@@ -347,6 +347,8 @@ const MERGING = 'merging a pull request'
 type Segment = { words: string[]; low: string[] }
 function segments(command: string): Segment[] {
   return command
+    // A quoted path after -C, --git-dir or --work-tree is one word, even with spaces in it.
+    .replace(/(\s(?:-C|--git-dir|--work-tree)(?:=|\s+))("[^"]*"|'[^']*')/g, (_, flag: string, path: string) => flag + path.replace(/\s/g, '_'))
     .split(/[;&|\n`()]/)
     .map(segment => segment.replace(/["'\\]/g, '').split(/\s+/).filter(Boolean))
     .filter(words => words.length > 0)
@@ -354,70 +356,123 @@ function segments(command: string): Segment[] {
 }
 const prog = (word: string) => word.slice(word.lastIndexOf('/') + 1)
 // Commands that only show or search text: a program name inside their words is text, not a run.
-const TEXT_ONLY = new Set(['git', 'gh', 'echo', 'printf', 'grep', 'egrep', 'fgrep', 'rg'])
+// git and gh are NOT here: they can run other programs (aliases, foreach, -x, --pre), so they are judged
+// like any other command, with only the text of a message, title or body left out (see withoutMessages).
+const TEXT_ONLY = new Set(['echo', 'printf', 'grep', 'egrep', 'fgrep'])
+// The value of -m, --message, --title, --body and -F (also bundled, like -am) is text, not a command:
+// it is blanked, but only when the line is a git or gh command. Quoted values, heredocs inside $( ) and bare words are all blanked.
+const MESSAGE_VALUE = /((?:^|\s)(?:-[a-zA-Z]*[mFbt]|--message|--title|--body)(?:=|\s+))("(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^\s;&|]+)/g
+function withoutMessages(command: string): string {
+  return command.replace(MESSAGE_VALUE, (whole: string, flag: string, value: string, at: number) => {
+    const line = command.slice(command.lastIndexOf('\n', at - 1) + 1, at)
+    return /(^|[\s/"'(])(git|gh)\s/.test(line) ? flag + ' '.repeat(value.length) : whole
+  })
+}
 // An unambiguous abbreviation of a long option (git accepts --forc, --no-ver, ...), or the option with =value.
 const isLongFlag = (word: string, long: string, min: number) => {
   const flag = word.split('=')[0]
   return flag.length >= min && flag.startsWith('--') && long.startsWith(flag)
 }
 
-// `git <global options> <subcommand> <args>`: the subcommand, its args (original case), and the words before it.
-function gitCall(seg: Segment): { sub: string; args: string[]; low: string[]; before: string[] } | undefined {
-  const at = seg.low.findIndex(w => prog(w) === 'git')
-  if (at < 0) return undefined
-  let i = at + 1
-  while (i < seg.low.length && seg.low[i].startsWith('-')) {
-    i += seg.words[i] === '-C' || ['-c', '--git-dir', '--work-tree', '--namespace', '--exec-path'].includes(seg.low[i]) ? 2 : 1
-  }
-  if (i >= seg.low.length) return undefined
-  return { sub: seg.low[i], args: seg.words.slice(i + 1), low: seg.low.slice(i + 1), before: seg.low.slice(0, i) }
+// Git subcommands. Anything else may be an alias, so it is judged as if it could be a push.
+const GIT_KNOWN = new Set(
+  ('add am apply archive bisect blame branch bundle cat-file checkout cherry cherry-pick citool clean clone commit config count-objects describe diff difftool ' +
+    'fetch filter-branch for-each-ref format-patch fsck gc grep help init log ls-files ls-remote ls-tree maintenance merge merge-base mergetool mv name-rev notes ' +
+    'pull push range-diff rebase reflog remote repack replay request-pull reset restore rev-list rev-parse revert rm send-email shortlog show show-branch ' +
+    'sparse-checkout stash status submodule switch symbolic-ref tag update-index update-ref verify-commit version whatchanged worktree').split(' '),
+)
+const GIT_TAKES_VALUE = new Set(['-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env'])
+type GitCall = { sub: string; subAt: number; args: string[]; low: string[]; before: string[]; beforeWords: string[] }
+
+// Every `git <global options> <subcommand> <args>` in the segment: each word that is git starts one,
+// so `sudo -u git git ...` is read both ways.
+function gitCalls(seg: Segment): GitCall[] {
+  const calls: GitCall[] = []
+  seg.low.forEach((w, at) => {
+    if (prog(w) !== 'git') return
+    let i = at + 1
+    while (i < seg.low.length && seg.low[i].startsWith('-')) i += seg.words[i] === '-C' || GIT_TAKES_VALUE.has(seg.low[i]) ? 2 : 1
+    if (i >= seg.low.length) return
+    calls.push({
+      sub: seg.low[i], subAt: i, args: seg.words.slice(i + 1), low: seg.low.slice(i + 1),
+      before: seg.low.slice(at + 1, i), beforeWords: seg.words.slice(at + 1, i),
+    })
+  })
+  return calls
 }
 
 // A push that overwrites remote history, to any branch: --force, --force-with-lease, --force-if-includes,
 // an abbreviation of them, -f (alone or bundled, like -fu), --mirror, or a +refspec (git push origin +feature).
+// A subcommand git does not know may be an alias for push, so it is judged the same way.
 function isForcePush(command: string): boolean {
-  return segments(command).some(seg => {
-    const call = gitCall(seg)
-    if (call?.sub !== 'push') return false
-    return call.args.some(
-      (w, k) =>
-        isLongFlag(call.low[k], '--force', 3) || call.low[k].startsWith('--force') || call.low[k] === '--mirror' ||
-        /^-[a-zA-Z]*f[a-zA-Z]*$/.test(w) || /^\+[^+\s]/.test(w),
-    )
-  })
+  return segments(command).some(seg =>
+    gitCalls(seg).some(call => {
+      if (call.sub !== 'push' && GIT_KNOWN.has(call.sub)) return false
+      return call.args.some(
+        (w, k) =>
+          isLongFlag(call.low[k], '--force', 3) || call.low[k].startsWith('--force') || call.low[k] === '--mirror' ||
+          /^-[a-zA-Z]*f[a-zA-Z]*$/.test(w) || /^\+[^+\s]/.test(w),
+      )
+    }),
+  )
 }
 
 // Skipping the hooks: --no-verify on any git command (commit, push, merge, am...), -n on commit, and
 // pointing core.hooksPath elsewhere.
 function isNoVerify(command: string): boolean {
-  return segments(command).some(seg => {
-    const call = gitCall(seg)
-    if (!call) return false
-    if ([...call.before, ...call.low].some(w => w.includes('core.hookspath'))) return true
-    return call.args.some((w, k) => isLongFlag(call.low[k], '--no-verify', 6) || (call.sub === 'commit' && /^-[a-zA-Z]*n[a-zA-Z]*$/.test(w)))
-  })
+  return segments(command).some(seg =>
+    gitCalls(seg).some(call => {
+      if ([...call.before, ...call.low].some(w => w.includes('core.hookspath'))) return true
+      const mayCommit = call.sub === 'commit' || !GIT_KNOWN.has(call.sub)
+      return call.args.some((w, k) => isLongFlag(call.low[k], '--no-verify', 6) || (mayCommit && /^-[a-zA-Z]*n[a-zA-Z]*$/.test(w)))
+    }),
+  )
+}
+
+// Git settings that can rewrite what a command does: aliases, remotes, push rules, core.* (pagers, hooks, ssh command)
+// and includes, set with -c, --config-env or `git config` (reading a value is fine).
+const GIT_REWRITES = /alias\.|remote\.|push\.|core\.|include|=!|credential\.|filter\.|diff\.|sequence\.|gpg\.|pager\./
+function isGitConfigRewrite(command: string): boolean {
+  return segments(command).some(seg =>
+    gitCalls(seg).some(call => {
+      const set = call.before.some((w, k) => GIT_REWRITES.test(w) && (call.before[k - 1] === '-c' || call.before[k - 1] === '--config-env' || w.startsWith('--config-env')))
+      const config = call.sub === 'config' && !call.low.some(w => /^(--get(-all|-regexp)?|--list|-l|--show-origin)$/.test(w)) && call.low.some(w => GIT_REWRITES.test(w))
+      return set || config
+    }),
+  )
 }
 
 // Deploys: vercel (deploy, redeploy, promote, rollback, --prod, or no subcommand, which deploys), render,
 // netlify, wrangler, fly and flyctl, and a gh workflow run (or API dispatch) of a deploy, release or publish workflow.
 const DEPLOY_WORDS = new Set(['deploy', 'deploys', 'redeploy', 'publish', 'promote', 'rollback'])
 const DEPLOY_FLOW = /deploy|release|publish|prod/
+const DEPLOY_TOOLS = new Set(['vercel', 'vc', 'netlify', 'wrangler', 'fly', 'flyctl', 'render'])
+// Words that run the next program: a bare `vercel` after only these (and flags, VAR=value) is a deploy.
+const WRAPPERS = new Set(['env', 'sudo', 'nohup', 'time', 'exec', 'xargs', 'command', 'builtin', 'npx', 'bunx', 'pnpm', 'dlx', 'yarn', 'npm', 'bash', 'sh', 'zsh', '-c'])
+const startsCommand = (words: string[], at: number) => words.slice(0, at).every(w => WRAPPERS.has(w) || w.startsWith('-') || /^\w+=/.test(w))
 function isDeploy(command: string): boolean {
   return segments(command).some(seg => {
-    if (prog(seg.low[0]) === 'gh') {
-      const rest = seg.low.slice(1)
-      const run = rest[0] === 'workflow' && rest[1] === 'run'
-      const dispatch = rest[0] === 'api' && rest.some(w => w.includes('dispatches'))
-      return (run || dispatch) && rest.slice(1).some(w => DEPLOY_FLOW.test(w))
-    }
     if (TEXT_ONLY.has(prog(seg.low[0]))) return false
+    // gh anywhere in the segment (bash -c, sudo, env, GH_TOKEN=x, xargs): its global flags may come first.
+    const gh = seg.low.findIndex(w => prog(w) === 'gh')
+    if (gh >= 0) {
+      const rest = seg.low.slice(gh + 1)
+      const run = rest.includes('workflow') && rest.indexOf('run') > rest.indexOf('workflow')
+      const dispatch = rest[0] === 'api' && rest.some(w => w.includes('dispatches'))
+      if ((run || dispatch) && (rest.some(w => DEPLOY_FLOW.test(w)) || seg.low.includes('xargs'))) return true
+    }
     return seg.low.some((w, i) => {
+      const name = prog(w)
+      // Only a deploy tool's own word looks at the words after it (a copy per word would grow with the square of the input).
+      if (!DEPLOY_TOOLS.has(name)) return false
       const rest = seg.low.slice(i + 1)
-      switch (prog(w)) {
+      switch (name) {
         case 'vercel':
         case 'vc':
           if (rest.some(r => r === '--prod' || r === '--production' || DEPLOY_WORDS.has(r))) return true
-          return rest.every(r => r.startsWith('-')) && !rest.some(r => ['--help', '-h', '--version', '-v'].includes(r))
+          return (
+            startsCommand(seg.low, i) && rest.every(r => r.startsWith('-')) && !rest.some(r => ['--help', '-h', '--version', '-v'].includes(r))
+          )
         case 'netlify':
         case 'wrangler':
         case 'fly':
@@ -432,16 +487,38 @@ function isDeploy(command: string): boolean {
   })
 }
 
-// rm with a recursive flag in any form and order: -r, -R, -rf, -fr, -f -r, --recursive, even after the paths.
-function isRecursiveRm(command: string): boolean {
+// gh api writes (PATCH, PUT, DELETE) to git refs, file contents or branches: they move or delete a branch,
+// edit a file on a branch, or change branch protection, whatever git hooks and guards say.
+function isGhRefWrite(command: string): boolean {
   return segments(command).some(seg => {
-    if (TEXT_ONLY.has(prog(seg.low[0]))) return false
-    return seg.low.some((w, i) => prog(w) === 'rm' && seg.words.slice(i + 1).some(f => /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(f) || /^--recursive$/i.test(f)))
+    const gh = seg.low.findIndex(w => prog(w) === 'gh')
+    if (gh < 0) return false
+    const rest = seg.low.slice(gh + 1)
+    if (!rest.includes('api')) return false
+    const methods = rest.flatMap((w, k) => {
+      if (w === '-x' || w === '--method') return [rest[k + 1] ?? '']
+      if (w.startsWith('--method=')) return [w.slice(9)]
+      return /^-x./.test(w) ? [w.slice(2)] : []
+    })
+    return methods.some(m => /^(patch|put|delete)$/.test(m)) && rest.some(w => /git\/refs|\/contents|\/branches/.test(w))
   })
 }
 
-// Judged with search patterns blanked, so `grep -rn "rm -rf" docs` is a search, not a run.
-const blanked = (check: (command: string) => boolean) => (command: string) => check(withoutSearchPatterns(command))
+// rm with a recursive flag in any form and order: -r, -R, -rf, -fr, -f -r, --recursive, even after the paths.
+// `git rm` is git's own command (recoverable from history), not rm.
+function isRecursiveRm(command: string): boolean {
+  return segments(command).some(seg => {
+    if (TEXT_ONLY.has(prog(seg.low[0]))) return false
+    const gitRm = new Set(gitCalls(seg).filter(call => call.sub === 'rm').map(call => call.subAt))
+    return seg.low.some(
+      (w, i) => prog(w) === 'rm' && !gitRm.has(i) && seg.words.slice(i + 1).some(f => /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(f) || /^--recursive$/i.test(f)),
+    )
+  })
+}
+
+// Judged with search patterns and message texts blanked, so `grep -rn "rm -rf" docs` is a search and
+// `git commit -m "docs: rm -rf is blocked"` is a commit, not a run.
+const blanked = (check: (command: string) => boolean) => (command: string) => check(withoutMessages(withoutSearchPatterns(command)))
 
 const GUARDS: [RegExp | ((command: string) => boolean), string][] = [
   [new RegExp(`\\bgit\\s+push\\b[^;&|]*(\\s|:|/)${MAIN}(\\s|$|[;&|])`), 'pushing to main'],
@@ -452,6 +529,8 @@ const GUARDS: [RegExp | ((command: string) => boolean), string][] = [
   [blanked(isNoVerify), 'skipping git hooks (--no-verify)'],
   [blanked(isDeploy), 'deploying'],
   [blanked(isRecursiveRm), 'recursive deletion (rm -r)'],
+  [blanked(isGitConfigRewrite), 'git settings that rewrite a command (alias, remote, push, core, include)'],
+  [blanked(isGhRefWrite), 'changing git refs, contents or branches through the GitHub API'],
   [/(^|[\s/])\.env(\.(?!example\b)[\w.-]+)?(\s|$|[;&|])/, 'touching secrets (.env)'],
 ]
 const ENV_FILE = /(^|\/)\.env(\.(?!example$)[\w.-]+)?$/
@@ -726,7 +805,13 @@ const BANS: Record<string, string[]> = Object.fromEntries(TEAM.map(t => [`chief-
 // decides). Ted is not held to this: SendMessage to his own subagents and to another session is one tool,
 // and the hook cannot tell the two apart from its input.
 const NO_MESSAGING = new Set(['chief-of-staff:pho', 'chief-of-staff:researcher', 'chief-of-staff:writer'])
-const CROSS_SESSION = /^SendMessage$|(^|__|notion-)(send[_-]message|send[_-]message[_-]to[_-]session|start[_-]session|create[_-]session|spawn[_-]session)$/
+// Any tool whose name has session, trigger, scheduled_task, hand_off, send_later, send_message or move_to_cloud in it
+// (case and dash/underscore ignored), unless its action only lists or gets. Failing closed on the name catches tools added later.
+const MESSAGING_NAME = /sendmessage|session|trigger|scheduled_task|hand_off|send_later|send_message|move_to_cloud/
+function isMessagingTool(tool: string): boolean {
+  const name = tool.toLowerCase().replace(/-/g, '_')
+  return !/^(list|get)_/.test(name.split('__').pop() ?? '') && MESSAGING_NAME.test(name)
+}
 
 function readGuard(tool: string): string | undefined {
   if (tool.startsWith(CHROME)) return `Blocked: this run does not use Maxwell's browser (${tool}). Report what you found to Ted instead.`
@@ -1061,7 +1146,7 @@ export const register: Register = on => {
         deny = draftGuard(e.tool, (await read($, lineage))[e.agentId]?.bans ?? [], isReportOnly)
       }
       if (!deny && (await read($, readLoops)).includes(e.agentId)) deny = readGuard(e.tool)
-      if (!deny && CROSS_SESSION.test(e.tool)) {
+      if (!deny && isMessagingTool(e.tool)) {
         const types = await read($, agentTypes)
         const root = (await read($, lineage))[e.agentId]?.root ?? e.agentId
         if (NO_MESSAGING.has(types[root] ?? '') || NO_MESSAGING.has(types[e.agentId] ?? '')) {
