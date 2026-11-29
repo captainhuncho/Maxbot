@@ -370,12 +370,16 @@ const MESSAGE_VALUE = /((?:^|\s)(?:-[a-zA-Z]*m|-F|--message|--title|--body)(?:=|
 const MESSAGE_COMMAND = /(^|[\s/"'])git\s.*\b(commit|tag|notes)\b|(^|[\s/"'])gh\s.*\b(pr|issue|release)\b/
 function isPlainText(value: string): boolean {
   if (value.startsWith("'")) return true
+  // A bare word must be plain characters; a double-quoted one must hold no process substitution (<( >( =().
+  if (!value.startsWith('"')) return /^[\w.,:@%+/=#-]+$/.test(value)
+  if (/[<>=]\(/.test(value)) return false
   if (!/[$`]/.test(value)) return true
-  const heredoc = /^"\$\(cat <<-?(['"])(\w+)\1\n([\s\S]*)$/.exec(value)
+  // Only <<'EOF' or <<"EOF" (not <<-): a body line that matches the delimiter once trimmed, before the exact terminator, is refused.
+  const heredoc = /^"\$\(cat <<(['"])(\w+)\1\n([\s\S]*)$/.exec(value)
   if (!heredoc) return false
   const lines = heredoc[3].split('\n')
   const end = lines.findIndex(line => line === heredoc[2])
-  return end >= 0 && lines.slice(end + 1).join('\n').trim() === ')"'
+  return end >= 0 && !lines.slice(0, end).some(line => line.trim() === heredoc[2]) && lines.slice(end + 1).join('\n').trim() === ')"'
 }
 function withoutMessages(command: string): string {
   let out = ''
@@ -385,7 +389,8 @@ function withoutMessages(command: string): string {
     const [whole, flag, value] = m
     const before = out + command.slice(from, m.index)
     const text = before.slice(Math.max(before.lastIndexOf(';'), before.lastIndexOf('&'), before.lastIndexOf('|'), before.lastIndexOf('\n')) + 1)
-    out = before + (MESSAGE_COMMAND.test(text) && isPlainText(value) ? flag + ' '.repeat(value.length) : whole)
+    // Odd text before the flag ($, backtick or a parenthesis) means the line is not a plain git or gh command: keep it judged.
+    out = before + (MESSAGE_COMMAND.test(text) && !/[$`(]/.test(text) && isPlainText(value) ? flag + ' '.repeat(value.length) : whole)
     from = m.index + whole.length
   }
   return out + command.slice(from)
@@ -413,7 +418,8 @@ function gitCalls(seg: Segment): GitCall[] {
   seg.low.forEach((w, at) => {
     if (prog(w) !== 'git') return
     // A git word that is the value of a flag (sudo -u git, env -C git, git -C git) is a name, not the program.
-    if (at > 0 && ['-C', '-u', '-g', '--user', '--group', '--chdir'].includes(seg.words[at - 1])) return
+    // Only after sudo, doas, su, env or git: another wrapper (parallel -u, xargs -u) still runs it.
+    if (at > 1 && ['-C', '-u', '-g', '--user', '--group', '--chdir'].includes(seg.words[at - 1]) && ['sudo', 'doas', 'su', 'env', 'git'].includes(prog(seg.low[at - 2]))) return
     let i = at + 1
     while (i < seg.low.length && seg.low[i].startsWith('-')) i += seg.words[i] === '-C' || GIT_TAKES_VALUE.has(seg.low[i]) ? 2 : 1
     if (i >= seg.low.length) return
@@ -469,7 +475,12 @@ function isGitConfigRewrite(command: string): boolean {
 // Settings given through the environment do what -c does: GIT_CONFIG_*, GIT_SSH*, GIT_EXTERNAL_DIFF, GIT_PAGER, GIT_ASKPASS,
 // GIT_EDITOR, GIT_EXEC_PATH, GIT_DIR, and PAGER= / EDITOR=. Any word that starts with one is refused.
 const GIT_ENV = /^(git_config|git_ssh|git_external_diff|git_pager|git_askpass|git_editor|git_exec_path|git_dir|pager=|editor=)/
-const isGitEnvSetting = (command: string) => segments(command).some(seg => seg.low.some(w => GIT_ENV.test(w)))
+// Any other GIT_*= assignment is refused too, and VISUAL=, HOME= and XDG_CONFIG_HOME= (they move git's config files).
+// Trace, terminal prompt, author and committer settings are harmless and run.
+const GIT_ASSIGN = /^(git_[a-z0-9_]*|visual|home|xdg_config_home)=/
+const GIT_ASSIGN_OK = /^git_(trace[a-z0-9_]*|terminal_prompt|author_[a-z]+|committer_[a-z]+)=/
+const isGitEnvSetting = (command: string) =>
+  segments(command).some(seg => seg.low.some(w => GIT_ENV.test(w) || (GIT_ASSIGN.test(w) && !GIT_ASSIGN_OK.test(w))))
 
 // Deploys: vercel (deploy, redeploy, promote, rollback, --prod, or no subcommand, which deploys), render,
 // netlify, wrangler, fly and flyctl, and a gh workflow run (or API dispatch) of a deploy, release or publish workflow.
@@ -837,7 +848,7 @@ const BANS: Record<string, string[]> = Object.fromEntries(TEAM.map(t => [`chief-
 const NO_MESSAGING = new Set(['chief-of-staff:pho', 'chief-of-staff:researcher', 'chief-of-staff:writer'])
 // Any tool whose name has session, trigger, scheduled_task, hand_off, send_later, send_message or move_to_cloud in it
 // (case and dash/underscore ignored), unless its action only lists or gets. Failing closed on the name catches tools added later.
-const MESSAGING_NAME = /sendmessage|session|trigger|scheduled_task|hand_off|send_later|send_message|move_to_cloud/
+const MESSAGING_NAME = /sendmessage|session|trigger|scheduled_task|hand_off|send_later|send_message|move_to_cloud|remote_control|environment|transcript/
 function isMessagingTool(tool: string): boolean {
   // Judged on the action (the part after the last __), not the server name, so mark_chapter on a "session" server still runs.
   const action = (tool.toLowerCase().replace(/-/g, '_').split('__').pop() ?? '')

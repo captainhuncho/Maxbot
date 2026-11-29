@@ -553,6 +553,85 @@ test('messaging is judged on the tool action, not the server name: chapter marks
   }
 })
 
+// ---- Round 3 of the review ----
+
+test('message values: bare words must be plain, process substitutions and early heredoc ends are read, odd text before the flag keeps it judged', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, [
+      'git commit -m <(rm -rf x)',
+      'git commit -F <(vercel deploy --prod)',
+      'gh pr create --body <(git push -f origin x)',
+      'git commit -m "<(rm -rf x)"',
+      'git commit -m ">(rm -rf x)"',
+      `git commit -m "$(cat <<-'EOF'\nfine\n\tEOF\nrm -rf y\nEOF\n)"`,
+      `git commit -m "$(cat <<'EOF'\nfine\n  EOF\nEOF\nrm -rf y\n)"`,
+      'git commit $(rm -rf x) -m "ok"',
+      'git commit `rm -rf x` -m "ok"',
+    ], id)
+    await expectRuns($, [
+      'git commit -m docs:-tidy',
+      'git commit -m fix_typo',
+      `git commit -m "$(cat <<'EOF'\nfix: tidy\nrm -rf is blocked\nEOF\n)"`,
+      `git commit -m "$(cat <<"EOF"\nfix: tidy\nEOF\n)"`,
+    ], id)
+  }
+})
+
+test('environment assignments that change git, home or editor settings are refused; trace, prompt, author and committer ones run', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, [
+      'GIT_CEILING_DIRECTORIES=/x git status',
+      'GIT_WORK_TREE=/x git status',
+      'GIT_INDEX_FILE=/x git status',
+      'GIT_TEMPLATE_DIR=/x git init',
+      'GIT_PROXY_COMMAND=/x git fetch',
+      'VISUAL=/x git commit',
+      'HOME=/tmp/x git status',
+      'XDG_CONFIG_HOME=/tmp/x git status',
+      'env HOME=/tmp/x git log',
+    ], id)
+    await expectRuns($, [
+      'GIT_TRACE=1 git status',
+      'GIT_TRACE2_EVENT=1 git status',
+      'GIT_TERMINAL_PROMPT=0 git fetch',
+      'GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x@y.z git commit -m x',
+      'GIT_COMMITTER_NAME=x git commit -m x',
+    ], id)
+  }
+})
+
+test('a git word is a name only after sudo, doas, su, env or git flags; other wrappers still run it', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, ['parallel -u git push -f ::: x', 'xargs -u git push --force', 'doas -u git rm -rf x', 'sudo -u git rm -rf x', 'env -C git rm -rf x', 'su -g git -c "rm -rf x"'], id)
+  }
+})
+
+test('session, remote-control, environment and transcript tools are refused for the three helper roles; reads still run', async ($, on) => {
+  base(on)
+  await start($)
+  for (const type of ['pho', 'researcher', 'writer']) {
+    const root = await spawn($, `chief-of-staff:${type}`)
+    for (const name of [
+      'mcp__ccd_session_mgmt__set_remote_control',
+      'mcp__claude-code-remote__create_environment',
+      'mcp__claude-code-remote__update_environment',
+      'mcp__claude-code-remote__switch_environment',
+      'mcp__ccd_session_mgmt__export_transcript',
+    ]) {
+      expect([type, name, await tool($, name, root)]).toEqual([type, name, expect.stringContaining('Blocked')])
+    }
+    for (const name of ['mcp__claude-code-remote__get_environment', 'mcp__claude-code-remote__list_environments']) {
+      expect([type, name, await tool($, name, root)]).toEqual([type, name, 'ran'])
+    }
+  }
+})
+
 test('gh api writes to git refs, contents and branches are refused', async ($, on) => {
   base(on)
   await start($)
