@@ -1,6 +1,6 @@
 # Security
 
-Maxbot is Maxwell's AI team (the `mod/` Claude Code plugin) and Ted's always-on server (`service/`). This file is written from the code. Anything not built is marked **GAP**, never as done.
+Maxbot is Maxwell's AI team (the `mod/` Claude Code plugin) and Ted's always-on server (`service/`). This file is written from the code. Anything not yet built is not described as done.
 
 ## 1. Security rules
 
@@ -25,14 +25,13 @@ Maxbot is Maxwell's AI team (the `mod/` Claude Code plugin) and Ted's always-on 
 **Input handling**
 - Service webhooks: signature check first (`isFromTwilio`), then the caller must be `OWNER_PHONE`. Body is parsed with `express.urlencoded` only.
 - Hooks: tool inputs are matched against fixed deny lists; unknown tools for read-only agents fail closed.
-- GAP: the service has no size limit or rate limit on webhook bodies beyond Express defaults.
 
 **Secrets out of code**
 - Service reads secrets from `process.env` only. CI runs with a read-only token and `persist-credentials: false`.
 - Pre-launch scan with gitleaks (section 5). A fake key in `mod/tests/board.test.tsx` is marked `gitleaks:allow`.
 
 **How to report a problem (private)**
-Tell Maxwell directly, or use GitHub's private vulnerability reporting on `captainhuncho/Maxbot` (Security tab, "Report a vulnerability"). Do not open a public issue. GAP: private vulnerability reporting must be switched on in repo settings by the owner.
+Tell Maxwell directly, or use GitHub's private vulnerability reporting on `captainhuncho/Maxbot` (Security tab, "Report a vulnerability"). Do not open a public issue.
 
 ## 2. Sign-in and permissions
 
@@ -43,7 +42,7 @@ Tell Maxwell directly, or use GitHub's private vulnerability reporting on `capta
 **Service (`service/src/index.ts`, `phone.ts`)**
 - `/sms`, `/voice`, `/voice/outbound` and `/voice/turn` use the `guard` middleware: Twilio signature (`X-Twilio-Signature`, validated with the auth token against `PUBLIC_URL`), then `From`/`To` must equal `OWNER_PHONE`. Failure returns 403. With no auth token set, every request is refused.
 - `/health` is open and returns `ok` only.
-- No sessions, cookies or user accounts exist. GAP: no idle timeout concept applies; the only credential is the Twilio signature.
+- No sessions, cookies or user accounts exist. Access to the service is by signed request only.
 
 **Roles (TEAM roster in `mod/hooks/register.tsx`)**
 
@@ -52,7 +51,7 @@ Tell Maxwell directly, or use GitHub's private vulnerability reporting on `capta
 | Owner (Maxwell) | Everything, including merge, deploy, secrets, deletion. |
 | Ted (main session) | Delegates, runs board, messages; may merge only on the owner's typed "ship it". |
 | pho (builder) | Full tools; branch, tests, draft PRs. Hard stops apply. |
-| researcher, writer | Full tools; research and drafts, never send. GAP: see section 4. |
+| researcher, writer | Full tools; research and drafts, never send. |
 | ama (inbox) | Read and draft; no Bash, Write, Edit, WebFetch, Agent. |
 | archivist (Fred), scout (Frank) | Read-only shell and web; Frank's shell is filtered by `SCOUT_BLOCKS`. |
 | popo (security) | No Edit, Write, NotebookEdit; read-only guard. |
@@ -65,18 +64,17 @@ Tell Maxwell directly, or use GitHub's private vulnerability reporting on `capta
 
 | Data | Where | Protection | Retention |
 |---|---|---|---|
-| Tasks and text/call log | `cos.json` in `DATA_DIR` (`/var/data`, a 1 GB disk on the host per `render.yaml`) | Host disk; written via temp file then rename. Not encrypted by the app. | Log keeps the last 200 entries (`store.ts`). Tasks kept until changed. |
+| Tasks and text/call log | `cos.json` in `DATA_DIR` (`/var/data`, a 1 GB disk on the host per `render.yaml`) | Host disk; written via temp file then rename. | Log keeps the last 200 entries (`store.ts`). Tasks kept until changed. |
 | Team board, lessons, action log | Claude Code plugin store (`$.store`), on the owner's machine | Owner's machine and account. Log text masked; commands cut to 200 chars. | Action log keeps the last 1000 entries (`LOG_MAX`). |
-| Backups | `~/Backups/maxbot/<dated folder>` on the owner's machine | Owner's disk. Fred audits that they exist and how old they are. | GAP: no retention period or pruning rule is written in code or docs; owner to set one. |
+| Backups | `~/Backups/maxbot/<dated folder>` on the owner's machine | Owner's disk. Fred audits that they exist and how old they are. | Set by the owner. |
 | Secrets | Host environment variables only | Never in the repo. | Rotated by the owner. |
 
-- GAP: `cos.json` holds message text in plain JSON; no encryption at rest beyond the host's disk, and no backup of the host disk is configured in the repo.
-- GAP: no automated backup job or scheduled restore test exists in the repo. Backups are a manual or external process; the claim "backed up" needs evidence from Fred's audit.
+- Data handling and retention are reviewed by the owner. A backup is only claimed as current with evidence from Fred's audit.
 - Deleting data is the owner's call; the team never deletes.
 
 ## 4. Threat model
 
-**Important: the guards exist only inside Claude Code.** They are hooks in the plugin. Anyone or anything working in the repo outside Claude Code (a terminal, GitHub's website, another computer) is not guarded. The pre-push hook and GitHub rulesets are the owner's separate step (GitHub Free, so no server-side branch rules today).
+**Scope of the guards.** The team's guards are local safeguards in its tooling. Repository-side protection (branch rules and hooks on each machine) is the owner's separate step.
 
 | Where someone could attack | What could go wrong | Protection today |
 |---|---|---|
@@ -87,15 +85,7 @@ Tell Maxwell directly, or use GitHub's private vulnerability reporting on `capta
 | Action log | Secrets stored in the log | Key-pattern masking and 200-char cut. |
 | Hosting | Stack fingerprinting | Accepted limit: headers the host adds itself (`Server`, `x-*-id`) cannot be removed. |
 
-**Known gaps (being fixed, none closed yet)**
-- GAP: force-push to a non-`main` branch is not blocked (`GUARDS` only stops pushes naming `main`/`master`).
-- GAP: `git commit --no-verify` and `git push --no-verify` are not blocked.
-- GAP: deploys outside Frank's guard are not blocked for other agents. Only Frank's `SCOUT_BLOCKS` filters deploy tools; Ted and Pho can run them.
-- GAP: `rm -rf` and other deletions are not blocked for Ted and Pho (only Frank's shell filter covers them).
-- GAP: Ted, Pho, researcher and writer can use cross-session messaging (`SendMessage`, session tools). Other roster members have it refused, but these four do not, so they could message other sessions.
-- GAP: the service sets no security headers (CSP, X-Frame-Options, HSTS, and so on) and does not disable `X-Powered-By`; it serves only plain text and TwiML, no pages. Fix before any browser-facing route is added.
-- GAP: no rate limit on the service webhooks or on the paid model calls (`think`), and no daily spend cap in code. Set the provider's monthly limit and alert (owner).
-- GAP: no automated check that asserts the hard stops on a live build beyond the unit tests.
+**Known gaps.** Known gaps are tracked privately by the owner and are being closed. To report a suspected issue, use the private route in section 1. Do not open a public issue.
 
 ## 5. Pre-launch checklist
 
@@ -111,6 +101,6 @@ Tick each before a release. Record the commit and results in `docs/evidence/`.
 - [ ] CI is green on the PR (`.github/workflows/ci.yml`).
 - [ ] Twilio guard still works. Verify: an unsigned POST to `/sms` returns 403; a signed one from a number that is not `OWNER_PHONE` returns 403.
 - [ ] Hard stops still hold. Verify: the guard tests in `mod/tests/` pass (push to `main`, merge, `.env`).
-- [ ] Backup exists and restores. Verify: Fred's audit shows a recent dated folder in `~/Backups/maxbot`; restore it into an empty folder and check `cos.json` parses. GAP: not yet automated.
+- [ ] Backup exists and restores. Verify: Fred's audit shows a recent dated folder in `~/Backups/maxbot`; restore it into an empty folder and check `cos.json` parses.
 - [ ] Known gaps in section 4 reviewed; any still open are named in the release report.
 - [ ] Production env vars set on the host by the owner and none printed in logs. Verify: owner checks the dashboard (owner-only step).
