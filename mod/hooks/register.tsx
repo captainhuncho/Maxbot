@@ -339,11 +339,119 @@ function isMerge(command: string): boolean {
   })
 }
 const MERGING = 'merging a pull request'
+
+// Force-push, --no-verify, deploys and recursive deletes, for every role. Same method as
+// isMerge: each command segment loses quotes and backslashes (so `--for"ce"` is `--force`)
+// and is split on spaces. The program is looked for in the whole segment, not only at its
+// start, so `bash -c`, `env`, `sudo` and `xargs` wrappers do not hide it.
+type Segment = { words: string[]; low: string[] }
+function segments(command: string): Segment[] {
+  return command
+    .split(/[;&|\n`()]/)
+    .map(segment => segment.replace(/["'\\]/g, '').split(/\s+/).filter(Boolean))
+    .filter(words => words.length > 0)
+    .map(words => ({ words, low: words.map(w => w.toLowerCase()) }))
+}
+const prog = (word: string) => word.slice(word.lastIndexOf('/') + 1)
+// Commands that only show or search text: a program name inside their words is text, not a run.
+const TEXT_ONLY = new Set(['git', 'gh', 'echo', 'printf', 'grep', 'egrep', 'fgrep', 'rg'])
+// An unambiguous abbreviation of a long option (git accepts --forc, --no-ver, ...), or the option with =value.
+const isLongFlag = (word: string, long: string, min: number) => {
+  const flag = word.split('=')[0]
+  return flag.length >= min && flag.startsWith('--') && long.startsWith(flag)
+}
+
+// `git <global options> <subcommand> <args>`: the subcommand, its args (original case), and the words before it.
+function gitCall(seg: Segment): { sub: string; args: string[]; low: string[]; before: string[] } | undefined {
+  const at = seg.low.findIndex(w => prog(w) === 'git')
+  if (at < 0) return undefined
+  let i = at + 1
+  while (i < seg.low.length && seg.low[i].startsWith('-')) {
+    i += seg.words[i] === '-C' || ['-c', '--git-dir', '--work-tree', '--namespace', '--exec-path'].includes(seg.low[i]) ? 2 : 1
+  }
+  if (i >= seg.low.length) return undefined
+  return { sub: seg.low[i], args: seg.words.slice(i + 1), low: seg.low.slice(i + 1), before: seg.low.slice(0, i) }
+}
+
+// A push that overwrites remote history, to any branch: --force, --force-with-lease, --force-if-includes,
+// an abbreviation of them, -f (alone or bundled, like -fu), --mirror, or a +refspec (git push origin +feature).
+function isForcePush(command: string): boolean {
+  return segments(command).some(seg => {
+    const call = gitCall(seg)
+    if (call?.sub !== 'push') return false
+    return call.args.some(
+      (w, k) =>
+        isLongFlag(call.low[k], '--force', 3) || call.low[k].startsWith('--force') || call.low[k] === '--mirror' ||
+        /^-[a-zA-Z]*f[a-zA-Z]*$/.test(w) || /^\+[^+\s]/.test(w),
+    )
+  })
+}
+
+// Skipping the hooks: --no-verify on any git command (commit, push, merge, am...), -n on commit, and
+// pointing core.hooksPath elsewhere.
+function isNoVerify(command: string): boolean {
+  return segments(command).some(seg => {
+    const call = gitCall(seg)
+    if (!call) return false
+    if ([...call.before, ...call.low].some(w => w.includes('core.hookspath'))) return true
+    return call.args.some((w, k) => isLongFlag(call.low[k], '--no-verify', 6) || (call.sub === 'commit' && /^-[a-zA-Z]*n[a-zA-Z]*$/.test(w)))
+  })
+}
+
+// Deploys: vercel (deploy, redeploy, promote, rollback, --prod, or no subcommand, which deploys), render,
+// netlify, wrangler, fly and flyctl, and a gh workflow run (or API dispatch) of a deploy, release or publish workflow.
+const DEPLOY_WORDS = new Set(['deploy', 'deploys', 'redeploy', 'publish', 'promote', 'rollback'])
+const DEPLOY_FLOW = /deploy|release|publish|prod/
+function isDeploy(command: string): boolean {
+  return segments(command).some(seg => {
+    if (prog(seg.low[0]) === 'gh') {
+      const rest = seg.low.slice(1)
+      const run = rest[0] === 'workflow' && rest[1] === 'run'
+      const dispatch = rest[0] === 'api' && rest.some(w => w.includes('dispatches'))
+      return (run || dispatch) && rest.slice(1).some(w => DEPLOY_FLOW.test(w))
+    }
+    if (TEXT_ONLY.has(prog(seg.low[0]))) return false
+    return seg.low.some((w, i) => {
+      const rest = seg.low.slice(i + 1)
+      switch (prog(w)) {
+        case 'vercel':
+        case 'vc':
+          if (rest.some(r => r === '--prod' || r === '--production' || DEPLOY_WORDS.has(r))) return true
+          return rest.every(r => r.startsWith('-')) && !rest.some(r => ['--help', '-h', '--version', '-v'].includes(r))
+        case 'netlify':
+        case 'wrangler':
+        case 'fly':
+        case 'flyctl':
+          return rest.some(r => DEPLOY_WORDS.has(r))
+        case 'render':
+          return rest.includes('deploy') || (rest.includes('deploys') && rest.includes('create'))
+        default:
+          return false
+      }
+    })
+  })
+}
+
+// rm with a recursive flag in any form and order: -r, -R, -rf, -fr, -f -r, --recursive, even after the paths.
+function isRecursiveRm(command: string): boolean {
+  return segments(command).some(seg => {
+    if (TEXT_ONLY.has(prog(seg.low[0]))) return false
+    return seg.low.some((w, i) => prog(w) === 'rm' && seg.words.slice(i + 1).some(f => /^-[a-zA-Z]*[rR][a-zA-Z]*$/.test(f) || /^--recursive$/i.test(f)))
+  })
+}
+
+// Judged with search patterns blanked, so `grep -rn "rm -rf" docs` is a search, not a run.
+const blanked = (check: (command: string) => boolean) => (command: string) => check(withoutSearchPatterns(command))
+
 const GUARDS: [RegExp | ((command: string) => boolean), string][] = [
   [new RegExp(`\\bgit\\s+push\\b[^;&|]*(\\s|:|/)${MAIN}(\\s|$|[;&|])`), 'pushing to main'],
   [/\bgit\s+push\b[^;&|]*(\s--delete\b|\s-d\s|\s:[\w./-]+)/, 'deleting a remote branch'],
   [isMerge, MERGING],
   [/\bgh\s+secret\b|\bgh\s+auth\s+token\b/, 'touching secrets'],
+  [blanked(isForcePush), 'force-pushing'],
+  [blanked(isNoVerify), 'skipping git hooks (--no-verify)'],
+  [blanked(isDeploy), 'deploying'],
+  [blanked(isRecursiveRm), 'recursive deletion (rm -r)'],
   [/(^|[\s/])\.env(\.(?!example\b)[\w.-]+)?(\s|$|[;&|])/, 'touching secrets (.env)'],
 ]
 const ENV_FILE = /(^|\/)\.env(\.(?!example$)[\w.-]+)?$/
@@ -612,6 +720,13 @@ const GATE =
   'A message that starts with "Blocked:" is a refusal: never retry it or work around it.'
 const READ_TYPES = new Set(['chief-of-staff:archivist', 'chief-of-staff:scout'])
 const BANS: Record<string, string[]> = Object.fromEntries(TEAM.map(t => [`chief-of-staff:${t.name}`, t.disallowedTools ?? []]))
+
+// Pho, the researcher and the writer have no business messaging other agents or sessions: their report
+// goes back through SubagentHandback. Refused for them and for every helper they start (the run's root
+// decides). Ted is not held to this: SendMessage to his own subagents and to another session is one tool,
+// and the hook cannot tell the two apart from its input.
+const NO_MESSAGING = new Set(['chief-of-staff:pho', 'chief-of-staff:researcher', 'chief-of-staff:writer'])
+const CROSS_SESSION = /^SendMessage$|(^|__|notion-)(send[_-]message|send[_-]message[_-]to[_-]session|start[_-]session|create[_-]session|spawn[_-]session)$/
 
 function readGuard(tool: string): string | undefined {
   if (tool.startsWith(CHROME)) return `Blocked: this run does not use Maxwell's browser (${tool}). Report what you found to Ted instead.`
@@ -946,6 +1061,13 @@ export const register: Register = on => {
         deny = draftGuard(e.tool, (await read($, lineage))[e.agentId]?.bans ?? [], isReportOnly)
       }
       if (!deny && (await read($, readLoops)).includes(e.agentId)) deny = readGuard(e.tool)
+      if (!deny && CROSS_SESSION.test(e.tool)) {
+        const types = await read($, agentTypes)
+        const root = (await read($, lineage))[e.agentId]?.root ?? e.agentId
+        if (NO_MESSAGING.has(types[root] ?? '') || NO_MESSAGING.has(types[e.agentId] ?? '')) {
+          deny = `Blocked: this agent does not message other agents or sessions (${e.tool}). Put it in your report to Ted.`
+        }
+      }
       if (!deny && (await read($, lineage))[e.agentId]?.bans.includes(e.tool)) {
         deny = `Blocked: the agent this run descends from may not use ${e.tool}, so a helper may not either. Hand it to Ted instead.`
       }

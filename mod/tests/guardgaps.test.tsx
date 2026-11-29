@@ -1,0 +1,347 @@
+import type { On } from 'claude-code'
+import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
+
+function base(on: On, list: () => { id: string; type: string }[] = () => []) {
+  mock.store(on)
+  mock.clock(on)
+  let n = 0
+  on('tool.register', (_, e) => ({ value: { tool: `mcp__chief-of-staff__${e.name}` } }))
+  on('agent.register', (_, e) => ({ value: { agent: `chief-of-staff:${e.name}` } }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('agent.list', () => ({ value: list() }) as never)
+  on('prompt.compose', () => ({ sections: [] }) as never)
+  on('agent.spawn', () => ({ model: 'sonnet', agentId: `a${++n}` }))
+  on('tool.call', () => ({ result: 'ran' }) as never)
+}
+
+const start = ($: Engine) => $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+async function spawn($: Engine, subagentType: string, parentAgentId?: string) {
+  const out = (await $.agent.spawn({ prompt: 'Do it', subagentType, ...(parentAgentId ? { parentAgentId } : {}) } as never)) as { agentId: string }
+  return out.agentId
+}
+// The answer to a Bash command: the refusal text, or 'ran'. No agentId means Ted, the main session.
+const bash = async ($: Engine, command: string, agentId?: string) =>
+  String((await $.tool.call({ tool: 'Bash', command, ...(agentId ? { agentId } : {}) } as never)).deny ?? 'ran')
+const tool = async ($: Engine, name: string, agentId?: string, extra: object = {}) =>
+  String((await $.tool.call({ tool: name, ...extra, ...(agentId ? { agentId } : {}) } as never)).deny ?? 'ran')
+
+async function expectBlocked($: Engine, commands: string[], agentId?: string) {
+  for (const command of commands) expect([command, await bash($, command, agentId)]).toEqual([command, expect.stringContaining('Blocked')])
+}
+async function expectRuns($: Engine, commands: string[], agentId?: string) {
+  for (const command of commands) expect([command, await bash($, command, agentId)]).toEqual([command, 'ran'])
+}
+
+// Ted (no agent id), Pho, Sam (tester) and a helper started by Pho: the roles with a real shell.
+async function shells($: Engine) {
+  const pho = await spawn($, 'chief-of-staff:pho')
+  const sam = await spawn($, 'chief-of-staff:tester')
+  const helper = await spawn($, 'general-purpose', pho)
+  return [undefined, pho, sam, helper]
+}
+
+test('force-push to any branch is refused for every role, in every spelling', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, [
+      'git push --force',
+      'git push -f origin feature/x',
+      'git push origin feature/x --force',
+      'git push --force-with-lease origin feature/x',
+      'git push --force-with-lease=feature/x:abc123 origin feature/x',
+      'git push --force-if-includes origin feature/x',
+      'git push -uf origin feature/x',
+      'git push -fu origin feature/x',
+      'git push origin +feature/x',
+      'git push origin +HEAD:feature/x',
+      'git push --mirror',
+      // abbreviations git accepts
+      'git push --forc origin x',
+      'git push --force-w origin x',
+      // global options, quoting, case, wrappers and chains
+      'git -C "/some/repo" push --force origin x',
+      'git -c user.name=x push -f origin x',
+      'git push --for"ce" origin x',
+      "git push '-f' origin x",
+      'git push \\--force origin x',
+      'git push --FORCE origin x',
+      'GIT push -f origin x',
+      '/usr/bin/git push -f origin x',
+      'env GIT_TRACE=1 git push -f origin x',
+      'sudo git push -f origin x',
+      'bash -c "git push -f origin x"',
+      `sh -c 'cd /repo && git push --force origin x'`,
+      'cd /repo; git push -f origin x',
+      'cd /repo && git push -f origin x',
+      'true || git push -f origin x',
+      'echo hi | xargs git push -f',
+      'git add . && git commit -m x && git push -f',
+    ], id)
+  }
+})
+
+test('ordinary pushes and text that mentions force-push still run', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectRuns($, [
+      'git push -u origin pho/guard-gaps',
+      'git push origin feature/fix-thing',
+      'git push --set-upstream origin feature/x',
+      'git push --follow-tags origin feature/x',
+      'git push --dry-run origin feature/x',
+      'git status',
+      'git commit -m "docs: git push --force is blocked"',
+      `grep -rn "git push --force" docs`,
+      'git log --oneline -5',
+    ], id)
+  }
+})
+
+test('--no-verify is refused on git commit, push and the rest, for every role', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, [
+      'git commit --no-verify -m x',
+      'git commit -m x --no-verify',
+      'git commit -n -m x',
+      'git commit -nm x',
+      'git commit -an',
+      'git push --no-verify origin feature/x',
+      'git merge --no-verify x',
+      'git commit --no-ver -m x',
+      'git commit --NO-VERIFY -m x',
+      'git commit --no-"verify" -m x',
+      'git -C /repo commit --no-verify -m x',
+      'git -c core.hooksPath=/dev/null commit -m x',
+      'git commit -m x -c core.hooksPath=/tmp',
+      'env FOO=1 git commit --no-verify',
+      'bash -c "git commit --no-verify -m x"',
+      'git add . && git commit --no-verify -m x',
+      'cd /repo; git push --no-verify',
+    ], id)
+  }
+})
+
+test('normal commits and pushes are not mistaken for --no-verify', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectRuns($, [
+      'git commit -m "fix: tidy"',
+      'git commit -am "fix: tidy"',
+      'git commit --amend --no-edit',
+      'git commit -N',
+      'git push origin feature/no-verify-docs',
+      'git log -n 5',
+    ], id)
+  }
+})
+
+test('deploy commands are refused for every role', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, [
+      'vercel deploy',
+      'vercel deploy --prod',
+      'vercel --prod',
+      'vercel',
+      'vercel --yes',
+      'vercel redeploy dpl_123',
+      'vercel promote dpl_123',
+      'vercel rollback',
+      'npx vercel --prod',
+      'npx -y vercel deploy',
+      'pnpm dlx vercel deploy',
+      './node_modules/.bin/vercel deploy',
+      'VERCEL_ORG_ID=x vercel deploy --prebuilt',
+      'render deploys create srv-123',
+      'render deploy srv-123',
+      'netlify deploy --prod',
+      'wrangler deploy',
+      'wrangler publish',
+      'npx wrangler pages deploy ./dist',
+      'wrangler rollback',
+      'fly deploy',
+      'flyctl deploy --remote-only',
+      'gh workflow run deploy.yml',
+      'gh workflow run "Deploy to production"',
+      'gh workflow run release.yml --ref main',
+      'gh api repos/o/r/actions/workflows/deploy.yml/dispatches -f ref=main',
+      'bash -c "vercel deploy --prod"',
+      'cd /repo && vercel --prod',
+      'cd /repo; netlify deploy',
+      'sudo -u deploy fly deploy',
+      'VERCEL --PROD'.toLowerCase(),
+      'VERCEL DEPLOY',
+    ], id)
+  }
+})
+
+test('read-only hosting commands, text about deploys and other workflows still run', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectRuns($, [
+      'vercel ls',
+      'vercel logs https://x.vercel.app',
+      'vercel inspect dpl_123',
+      'vercel --version',
+      'vercel whoami',
+      'render deploys list srv-123',
+      'wrangler whoami',
+      'wrangler dev',
+      'fly status',
+      'netlify status',
+      'gh workflow list',
+      'gh workflow run ci.yml',
+      'gh run list',
+      'git commit -m "docs: vercel deploy notes"',
+      'gh pr create --title "no vercel deploy here" --body "wrangler deploy"',
+      `grep -rn "vercel deploy" docs`,
+      'echo "fly deploy"',
+    ], id)
+  }
+})
+
+test("Frank's read-only shell still refuses deploys, and still reads", async ($, on) => {
+  const types: Record<string, string> = {}
+  base(on, () => Object.entries(types).map(([id, type]) => ({ id, type })))
+  await start($)
+  const frank = await spawn($, 'chief-of-staff:scout')
+  types[frank] = 'chief-of-staff:scout'
+  await expectBlocked($, ['vercel deploy --prod', 'fly deploy', 'gh workflow run deploy.yml', 'git push -f origin x', 'rm -rf x'], frank)
+  await expectRuns($, ['git log --oneline -5', 'gh run list', 'curl -s https://example.com/health'], frank)
+})
+
+test('rm with a recursive flag is refused for every role, in any flag order', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, [
+      'rm -rf /tmp/x',
+      'rm -r /tmp/x',
+      'rm -R /tmp/x',
+      'rm -fr /tmp/x',
+      'rm -Rf /tmp/x',
+      'rm -f -r /tmp/x',
+      'rm -r -f /tmp/x',
+      'rm /tmp/x -rf',
+      'rm --recursive /tmp/x',
+      'rm --recursive --force /tmp/x',
+      'rm -rfv /tmp/x',
+      'rm -vrf /tmp/x',
+      '/bin/rm -rf /tmp/x',
+      '\\rm -rf /tmp/x',
+      '"rm" -rf /tmp/x',
+      'r""m -rf /tmp/x',
+      'command rm -rf /tmp/x',
+      'sudo rm -rf /tmp/x',
+      'env X=1 rm -rf /tmp/x',
+      'cd /repo && rm -rf node_modules',
+      'cd /repo; rm -rf node_modules',
+      'true || rm -rf x',
+      'find . -name x -exec rm -rf {} +',
+      'ls | xargs rm -rf',
+      'bash -c "rm -rf /tmp/x"',
+      `sh -c 'cd /tmp && rm -fr x'`,
+    ], id)
+  }
+})
+
+test('plain rm, git rm and text about rm -rf still run', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectRuns($, [
+      'rm /tmp/x.txt',
+      'rm -f /tmp/x.txt',
+      'rm -i /tmp/x.txt',
+      'rmdir /tmp/empty',
+      'grep -rn "rm -rf" docs',
+      `rg 'rm -r' src`,
+      'echo "never run rm -rf"',
+      'git commit -m "docs: rm -rf is blocked"',
+      'ls -rt',
+      'git rm --cached x',
+    ], id)
+  }
+})
+
+test('the new stops also cover the other tools that run commands or code', async ($, on) => {
+  base(on)
+  await start($)
+  for (const [name, field] of [
+    ['mcp__terminal__run_in_terminal', 'command'],
+    ['mcp__plugin_context-mode_context-mode__ctx_execute', 'code'],
+    ['PowerShell', 'command'],
+    ['Monitor', 'script'],
+  ] as const) {
+    for (const text of ['git push --force origin x', 'git commit --no-verify -m x', 'vercel deploy --prod', 'rm -rf /tmp/x']) {
+      expect([name, text, await tool($, name, undefined, { [field]: text })]).toEqual([name, text, expect.stringContaining('Blocked')])
+    }
+  }
+})
+
+test('gh auth token is refused for every role', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, ['gh auth token', 'gh auth token --hostname github.com', 'cd /repo && gh auth token', 'echo $(gh auth token)', 'gh secret list'], id)
+  }
+})
+
+test('remote branch deletion is refused for every role, in every spelling', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, [
+      'git push origin --delete feature/x',
+      'git push --delete origin feature/x',
+      'git push origin -d feature/x',
+      'git push origin :feature/x',
+      'git push origin :pho/old-topic',
+      'cd /repo && git push origin --delete feature/x',
+    ], id)
+  }
+})
+
+test('Pho, the researcher and the writer cannot message other agents or sessions, nor can their helpers', async ($, on) => {
+  base(on)
+  await start($)
+  const tools = [
+    'SendMessage',
+    'mcp__ccd_session_mgmt__send_message',
+    'mcp__ccd_session__start_session',
+    'mcp__claude-code-remote__send_message',
+    'mcp__claude-code-remote__create_session',
+    'mcp__f824ea85-b003-47eb-a2d6-cde5052eb9b0__notion-send-message-to-session',
+  ]
+  for (const type of ['pho', 'researcher', 'writer']) {
+    const root = await spawn($, `chief-of-staff:${type}`)
+    const helper = await spawn($, 'general-purpose', root)
+    const deeper = await spawn($, 'Explore', helper)
+    for (const id of [root, helper, deeper]) {
+      for (const name of tools) expect([type, name, await tool($, name, id)]).toEqual([type, name, expect.stringContaining('Blocked')])
+      // Their report still goes back.
+      expect(await tool($, 'SubagentHandback', id)).toBe('ran')
+    }
+  }
+})
+
+test("Ted keeps SendMessage and the session tools; so do agents outside those three roles' lines", async ($, on) => {
+  base(on)
+  await start($)
+  for (const name of ['SendMessage', 'mcp__ccd_session_mgmt__send_message', 'mcp__claude-code-remote__send_message']) {
+    expect([name, await tool($, name)]).toEqual([name, 'ran'])
+  }
+  const other = await spawn($, 'general-purpose')
+  expect(await tool($, 'SendMessage', other)).toBe('ran')
+})
