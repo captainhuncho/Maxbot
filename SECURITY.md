@@ -25,7 +25,7 @@ Maxbot is Maxwell's AI team (the `mod/` Claude Code plugin) and Ted's always-on 
 **Input handling**
 - Service webhooks: signature check first (`isFromTwilio`), then the caller must be `OWNER_PHONE`. Body is parsed with `express.urlencoded` only.
 - Hooks: tool inputs are matched against fixed deny lists; unknown tools for read-only agents fail closed.
-- GAP: the service has no size limit or rate limit on webhook bodies beyond Express defaults,.
+- GAP: the service has no size limit or rate limit on webhook bodies beyond Express defaults.
 
 **Secrets out of code**
 - Service reads secrets from `process.env` only. CI runs with a read-only token and `persist-credentials: false`.

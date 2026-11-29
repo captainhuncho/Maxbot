@@ -14,6 +14,13 @@ id_ecdsa
 id_ecdsa.*
 id_ed25519
 id_ed25519.*
+*.p12
+*.pfx
+.npmrc
+.netrc
+.dev.vars
+*.tfstate
+*.tfstate.*
 
 # Dependencies and build output
 node_modules/
