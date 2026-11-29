@@ -464,6 +464,95 @@ test('names that only look like a deploy tool run: npm view, which, cd into a fo
   }
 })
 
+// ---- Round 2 of the review ----
+
+test('only plain text in a message flag is left unjudged: substitutions, other flags and other commands are still read', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, [
+      'git commit -m "$(rm -rf x)"',
+      'gh pr create --body "$(vercel deploy --prod)"',
+      'git commit -m "$(git push -f origin x)"',
+      'git commit -m "`rm -rf x`"',
+      'git commit -m "${X:-$(rm -rf x)}"',
+      'git commit -m $(rm -rf x)',
+      `git commit -m "$(cat <<'EOF'\nfine\nEOF\nrm -rf y\nEOF\n)"`,
+      `git commit -m "$(cat <<EOF\n$(rm -rf y)\nEOF\n)"`,
+      'git log | xargs -t rm -rf x',
+      'git status; xargs -t vercel deploy',
+      'xargs -t rm -rf x',
+      'git log -b "rm -rf x"',
+    ], id)
+    await expectRuns($, [
+      'git commit -m "docs: rm -rf is blocked"',
+      `git commit -m 'docs: $(rm -rf x) is blocked'`,
+      `git commit -m "$(cat <<'EOF'\nfix: tidy\n\nvercel deploy and rm -rf are blocked\nEOF\n)"`,
+      `gh pr create --title "x" --body "$(cat <<'EOF'\nrm -rf docs\nEOF\n)"`,
+      'gh issue comment 3 --body "wrangler deploy"',
+    ], id)
+  }
+})
+
+test('settings given through the environment can not rewrite a git command', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, [
+      `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0='push -f' git p`,
+      `GIT_SSH_COMMAND='rm -rf x' git fetch`,
+      'GIT_EXTERNAL_DIFF=/tmp/x git diff',
+      'GIT_PAGER=/tmp/x git log',
+      'GIT_ASKPASS=/tmp/x git fetch',
+      'GIT_EDITOR=/tmp/x git commit',
+      'GIT_EXEC_PATH=/tmp/x git status',
+      'GIT_DIR=/tmp/x git status',
+      'git_config_global=/tmp/x git status',
+      'env PAGER=/tmp/x git log',
+      'EDITOR=/tmp/x git commit',
+    ], id)
+  }
+})
+
+test('a path after -C is one word only for git, and only when it holds no substitution', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectBlocked($, [
+      'git -C "$(rm -rf x)" status',
+      'ls -C "$(rm -rf x)"',
+      'git -C "`rm -rf x`" status',
+      'git -C "/Users/x/APP PROJECT/Maxbot" push -f origin x',
+      'env -C git rm -rf x',
+      'sudo -u git rm -rf x',
+    ], id)
+    await expectRuns($, ['git -C "/Users/x/APP PROJECT/Maxbot" status', 'git -C "/Users/x/APP PROJECT/Maxbot" log -n 3'], id)
+  }
+})
+
+test('harmless git settings run; hook, alias, remote, push, include, pager and editor settings do not', async ($, on) => {
+  base(on)
+  await start($)
+  for (const id of await shells($)) {
+    await expectRuns($, ['git -c core.quotepath=off log', 'git -c color.ui=always diff', 'git -c color.diff=always log -n 3'], id)
+    await expectBlocked($, ['git -c core.hooksPath=/x log', 'git -c core.pager=x log', 'git -c core.editor=x commit', 'git -c pager.log=x log', 'git -c core.sshCommand=x fetch', 'git -c include.path=/x log'], id)
+  }
+})
+
+test('messaging is judged on the tool action, not the server name: chapter marks and widget reads still run', async ($, on) => {
+  base(on)
+  await start($)
+  for (const type of ['pho', 'researcher', 'writer']) {
+    const root = await spawn($, `chief-of-staff:${type}`)
+    for (const name of ['mcp__ccd_session__mark_chapter', 'mcp__ccd_session__read_widget_context', 'mcp__ccd_session__dismiss_task', 'mcp__ccd_session_mgmt__get_usage', 'SubagentHandback']) {
+      expect([type, name, await tool($, name, root)]).toEqual([type, name, 'ran'])
+    }
+    for (const name of ['mcp__ccd_session__hand_off_to_session', 'mcp__ccd_session__move_to_cloud', 'mcp__ccd_session__start_session', 'mcp__ccd_session_mgmt__send_message']) {
+      expect([type, name, await tool($, name, root)]).toEqual([type, name, expect.stringContaining('Blocked')])
+    }
+  }
+})
+
 test('gh api writes to git refs, contents and branches are refused', async ($, on) => {
   base(on)
   await start($)

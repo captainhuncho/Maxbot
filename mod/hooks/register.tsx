@@ -347,8 +347,11 @@ const MERGING = 'merging a pull request'
 type Segment = { words: string[]; low: string[] }
 function segments(command: string): Segment[] {
   return command
-    // A quoted path after -C, --git-dir or --work-tree is one word, even with spaces in it.
-    .replace(/(\s(?:-C|--git-dir|--work-tree)(?:=|\s+))("[^"]*"|'[^']*')/g, (_, flag: string, path: string) => flag + path.replace(/\s/g, '_'))
+    // A quoted path right after `git -C`, `--git-dir` or `--work-tree` is one word, even with spaces in it, unless it
+    // holds a substitution ($, backtick or a parenthesis), which stays readable as a command.
+    .replace(/(\s(?:-C|--git-dir|--work-tree)(?:=|\s+))("[^"]*"|'[^']*')/g, (whole: string, flag: string, path: string, at: number, all: string) =>
+      /(^|[\s/"';&|(])git$/.test(all.slice(0, at)) && !/[$`()]/.test(path) ? flag + path.replace(/\s/g, '_') : whole,
+    )
     .split(/[;&|\n`()]/)
     .map(segment => segment.replace(/["'\\]/g, '').split(/\s+/).filter(Boolean))
     .filter(words => words.length > 0)
@@ -359,14 +362,33 @@ const prog = (word: string) => word.slice(word.lastIndexOf('/') + 1)
 // git and gh are NOT here: they can run other programs (aliases, foreach, -x, --pre), so they are judged
 // like any other command, with only the text of a message, title or body left out (see withoutMessages).
 const TEXT_ONLY = new Set(['echo', 'printf', 'grep', 'egrep', 'fgrep'])
-// The value of -m, --message, --title, --body and -F (also bundled, like -am) is text, not a command:
-// it is blanked, but only when the line is a git or gh command. Quoted values, heredocs inside $( ) and bare words are all blanked.
-const MESSAGE_VALUE = /((?:^|\s)(?:-[a-zA-Z]*[mFbt]|--message|--title|--body)(?:=|\s+))("(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^\s;&|]+)/g
+// The text of -m, -F, --message, --title and --body (also bundled, like -am) is not a command, so it is blanked before
+// judging. Only when: the flag sits in the same segment as git commit, tag or notes, or gh pr, issue or release; and the
+// value cannot run anything: no $, backtick or ${ (a single-quoted value is always literal). The one allowed substitution
+// is a heredoc with a quoted delimiter, $(cat <<'EOF' ... EOF), where only the body is text and nothing may follow the delimiter line.
+const MESSAGE_VALUE = /((?:^|\s)(?:-[a-zA-Z]*m|-F|--message|--title|--body)(?:=|\s+))("(?:[^"\\]|\\[\s\S])*"|'[^']*'|[^\s;&|]+)/g
+const MESSAGE_COMMAND = /(^|[\s/"'])git\s.*\b(commit|tag|notes)\b|(^|[\s/"'])gh\s.*\b(pr|issue|release)\b/
+function isPlainText(value: string): boolean {
+  if (value.startsWith("'")) return true
+  if (!/[$`]/.test(value)) return true
+  const heredoc = /^"\$\(cat <<-?(['"])(\w+)\1\n([\s\S]*)$/.exec(value)
+  if (!heredoc) return false
+  const lines = heredoc[3].split('\n')
+  const end = lines.findIndex(line => line === heredoc[2])
+  return end >= 0 && lines.slice(end + 1).join('\n').trim() === ')"'
+}
 function withoutMessages(command: string): string {
-  return command.replace(MESSAGE_VALUE, (whole: string, flag: string, value: string, at: number) => {
-    const line = command.slice(command.lastIndexOf('\n', at - 1) + 1, at)
-    return /(^|[\s/"'(])(git|gh)\s/.test(line) ? flag + ' '.repeat(value.length) : whole
-  })
+  let out = ''
+  let from = 0
+  MESSAGE_VALUE.lastIndex = 0
+  for (let m = MESSAGE_VALUE.exec(command); m; m = MESSAGE_VALUE.exec(command)) {
+    const [whole, flag, value] = m
+    const before = out + command.slice(from, m.index)
+    const text = before.slice(Math.max(before.lastIndexOf(';'), before.lastIndexOf('&'), before.lastIndexOf('|'), before.lastIndexOf('\n')) + 1)
+    out = before + (MESSAGE_COMMAND.test(text) && isPlainText(value) ? flag + ' '.repeat(value.length) : whole)
+    from = m.index + whole.length
+  }
+  return out + command.slice(from)
 }
 // An unambiguous abbreviation of a long option (git accepts --forc, --no-ver, ...), or the option with =value.
 const isLongFlag = (word: string, long: string, min: number) => {
@@ -390,6 +412,8 @@ function gitCalls(seg: Segment): GitCall[] {
   const calls: GitCall[] = []
   seg.low.forEach((w, at) => {
     if (prog(w) !== 'git') return
+    // A git word that is the value of a flag (sudo -u git, env -C git, git -C git) is a name, not the program.
+    if (at > 0 && ['-C', '-u', '-g', '--user', '--group', '--chdir'].includes(seg.words[at - 1])) return
     let i = at + 1
     while (i < seg.low.length && seg.low[i].startsWith('-')) i += seg.words[i] === '-C' || GIT_TAKES_VALUE.has(seg.low[i]) ? 2 : 1
     if (i >= seg.low.length) return
@@ -431,7 +455,7 @@ function isNoVerify(command: string): boolean {
 
 // Git settings that can rewrite what a command does: aliases, remotes, push rules, core.* (pagers, hooks, ssh command)
 // and includes, set with -c, --config-env or `git config` (reading a value is fine).
-const GIT_REWRITES = /alias\.|remote\.|push\.|core\.|include|=!|credential\.|filter\.|diff\.|sequence\.|gpg\.|pager\./
+const GIT_REWRITES = /alias\.|remote\.|push\.|core\.(?!quotepath)|include|pager|editor|=!|credential\.|filter\.|diff\.|sequence\.|gpg\./
 function isGitConfigRewrite(command: string): boolean {
   return segments(command).some(seg =>
     gitCalls(seg).some(call => {
@@ -441,6 +465,11 @@ function isGitConfigRewrite(command: string): boolean {
     }),
   )
 }
+
+// Settings given through the environment do what -c does: GIT_CONFIG_*, GIT_SSH*, GIT_EXTERNAL_DIFF, GIT_PAGER, GIT_ASKPASS,
+// GIT_EDITOR, GIT_EXEC_PATH, GIT_DIR, and PAGER= / EDITOR=. Any word that starts with one is refused.
+const GIT_ENV = /^(git_config|git_ssh|git_external_diff|git_pager|git_askpass|git_editor|git_exec_path|git_dir|pager=|editor=)/
+const isGitEnvSetting = (command: string) => segments(command).some(seg => seg.low.some(w => GIT_ENV.test(w)))
 
 // Deploys: vercel (deploy, redeploy, promote, rollback, --prod, or no subcommand, which deploys), render,
 // netlify, wrangler, fly and flyctl, and a gh workflow run (or API dispatch) of a deploy, release or publish workflow.
@@ -529,7 +558,8 @@ const GUARDS: [RegExp | ((command: string) => boolean), string][] = [
   [blanked(isNoVerify), 'skipping git hooks (--no-verify)'],
   [blanked(isDeploy), 'deploying'],
   [blanked(isRecursiveRm), 'recursive deletion (rm -r)'],
-  [blanked(isGitConfigRewrite), 'git settings that rewrite a command (alias, remote, push, core, include)'],
+  [blanked(isGitConfigRewrite), 'git settings that rewrite a command (alias, remote, push, core, include, pager, editor)'],
+  [blanked(isGitEnvSetting), 'git settings given through the environment'],
   [blanked(isGhRefWrite), 'changing git refs, contents or branches through the GitHub API'],
   [/(^|[\s/])\.env(\.(?!example\b)[\w.-]+)?(\s|$|[;&|])/, 'touching secrets (.env)'],
 ]
@@ -809,8 +839,9 @@ const NO_MESSAGING = new Set(['chief-of-staff:pho', 'chief-of-staff:researcher',
 // (case and dash/underscore ignored), unless its action only lists or gets. Failing closed on the name catches tools added later.
 const MESSAGING_NAME = /sendmessage|session|trigger|scheduled_task|hand_off|send_later|send_message|move_to_cloud/
 function isMessagingTool(tool: string): boolean {
-  const name = tool.toLowerCase().replace(/-/g, '_')
-  return !/^(list|get)_/.test(name.split('__').pop() ?? '') && MESSAGING_NAME.test(name)
+  // Judged on the action (the part after the last __), not the server name, so mark_chapter on a "session" server still runs.
+  const action = (tool.toLowerCase().replace(/-/g, '_').split('__').pop() ?? '')
+  return !/^(list|get)_/.test(action) && MESSAGING_NAME.test(action)
 }
 
 function readGuard(tool: string): string | undefined {
