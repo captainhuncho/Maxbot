@@ -345,7 +345,7 @@ const MERGING = 'merging a pull request'
 // and is split on spaces. The program is looked for in the whole segment, not only at its
 // start, so `bash -c`, `env`, `sudo` and `xargs` wrappers do not hide it.
 type Segment = { words: string[]; low: string[] }
-function segments(command: string): Segment[] {
+function splitSegments(command: string): Segment[] {
   return command
     // A quoted path right after `git -C`, `--git-dir` or `--work-tree` is one word, even with spaces in it, unless it
     // holds a substitution ($, backtick or a parenthesis), which stays readable as a command.
@@ -356,6 +356,16 @@ function segments(command: string): Segment[] {
     .map(segment => segment.replace(/["'\\]/g, '').split(/\s+/).filter(Boolean))
     .filter(words => words.length > 0)
     .map(words => ({ words, low: words.map(w => w.toLowerCase()) }))
+}
+// One-entry cache: every check judges the same blanked text, so it is split once per command.
+let splitFrom: string | undefined
+let splitOut: Segment[] = []
+function segments(command: string): Segment[] {
+  if (splitFrom !== command) {
+    splitOut = splitSegments(command)
+    splitFrom = command
+  }
+  return splitOut
 }
 const prog = (word: string) => word.slice(word.lastIndexOf('/') + 1)
 // Commands that only show or search text: a program name inside their words is text, not a run.
@@ -558,7 +568,17 @@ function isRecursiveRm(command: string): boolean {
 
 // Judged with search patterns and message texts blanked, so `grep -rn "rm -rf" docs` is a search and
 // `git commit -m "docs: rm -rf is blocked"` is a commit, not a run.
-const blanked = (check: (command: string) => boolean) => (command: string) => check(withoutMessages(withoutSearchPatterns(command)))
+// The blanked text is worked out once per command and shared by all the checks below (one-entry cache).
+let blankedFrom: string | undefined
+let blankedText = ''
+function blankedOf(command: string): string {
+  if (blankedFrom !== command) {
+    blankedText = withoutMessages(withoutSearchPatterns(command))
+    blankedFrom = command
+  }
+  return blankedText
+}
+const blanked = (check: (command: string) => boolean) => (command: string) => check(blankedOf(command))
 
 const GUARDS: [RegExp | ((command: string) => boolean), string][] = [
   [new RegExp(`\\bgit\\s+push\\b[^;&|]*(\\s|:|/)${MAIN}(\\s|$|[;&|])`), 'pushing to main'],
