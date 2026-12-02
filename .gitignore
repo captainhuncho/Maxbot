@@ -1,0 +1,35 @@
+# Secrets
+.env
+.env.*
+!.env.example
+.mcp.json
+skills-lock.json
+*.pem
+*.key
+id_rsa
+id_rsa.*
+id_dsa
+id_dsa.*
+id_ecdsa
+id_ecdsa.*
+id_ed25519
+id_ed25519.*
+*.p12
+*.pfx
+.npmrc
+.netrc
+.dev.vars
+*.tfstate
+*.tfstate.*
+
+# Dependencies and build output
+node_modules/
+dist/
+
+# Local data
+data/
+
+# OS and editor junk
+.DS_Store
+Thumbs.db
+*.swp

@@ -328,7 +328,7 @@ test('the action log records what the team tried, masks secrets, and Popo can re
   await $.agent.spawn({ prompt: 'Audit', subagentType: 'chief-of-staff:popo' } as never)
 
   await $.tool.call({ tool: 'Bash', command: 'git push origin main', agentId: 'pho-1' } as never)
-  await $.tool.call({ tool: 'Bash', command: 'export ANTHROPIC_API_KEY=sk-ant-api03-abcdefghijklmnop && npm test', agentId: 'pho-1' } as never)
+  await $.tool.call({ tool: 'Bash', command: 'export ANTHROPIC_API_KEY=sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE && npm test', agentId: 'pho-1' } as never) // gitleaks:allow
   await $.tool.call({ tool: 'mcp__github__add_issue_comment', owner: 'captainhuncho', repo: 'maxbot', issue_number: 5 } as never)
   await $.tool.call({ tool: 'Read', file_path: '/repo/README.md', agentId: 'pho-1' } as never)
 
@@ -338,6 +338,7 @@ test('the action log records what the team tried, masks secrets, and Popo can re
   expect(text).toContain('ted | mcp__github__add_issue_comment')
   expect(text).toContain('[masked]')
   expect(text).not.toContain('sk-ant-api03')
+  expect(text).not.toContain('FAKEFAKEFAKE')
   expect(text).not.toContain('README.md')
 
   const blocked = await $.tool.call({ tool: 'mcp__chief-of-staff__team_log', action: 'list', blocked: true } as never)
