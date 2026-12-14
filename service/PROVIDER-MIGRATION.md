@@ -122,3 +122,17 @@ Each check has a 30-second wall-clock deadline, 64 KB combined output cap, and p
 The artifact hash binds the base commit, selected original files, replacement content, owner criteria and test command. Tests and Popo's review name that hash. State transitions and board/run records use the same SQLite database. Claims exclude concurrent workers, and expired leases block late results. One job permits one bounded attempt (six model turns per specialist); failures and interruptions require inspection and a new job. There is no automatic retry or mid-stage resume. Evidence already saved remains inspectable. No live-provider coding run has been performed during implementation.
 
 The Linux integration test exercises real Bubblewrap execution. On systems without the required namespace support it skips by default; set `MAXBOT_REQUIRE_SANDBOX=1` to require that test and fail on an unavailable sandbox. All model tests use fixtures.
+
+### Readiness and offline pilot
+
+Docker group membership, a Docker socket and sudo are not needed by these workers. Keep them unavailable to the team. This does not change the host owner's existing account privileges.
+
+Run `node dist/cli.js code-doctor` before configuring a live task. It executes a real sandbox probe for source-write, host-home, Docker-socket, environment and network isolation, then checks Pho/Popo provider configuration locally. It prints no credentials, makes no provider request, and exits nonzero when the sandbox or either worker configuration is unavailable. A configured provider is not proof of a valid API key, model access or account credit. `code-run` also checks the sandbox before initializing workers or making model requests; it never falls back to host execution.
+
+For a repeatable end-to-end check without API credentials:
+
+```sh
+node dist/cli.js code-pilot /absolute/path/to/new-pilot-directory
+```
+
+The pilot uses clearly labeled scripted Pho/Popo fixtures with the real SQLite workflow and Bubblewrap test runner. It creates a temporary committed addition fixture, proposes a correction, runs positive/mixed-sign regression checks, saves the fixture review, exports an applicable patch, and verifies the original source remains unchanged. It leaves the job `awaiting_owner`, never accepted. The destination must not already exist. Inspect `report.json`, `change.patch`, and the `state/` database; the temporary source repository is removed after execution. This validates orchestration and execution, not live-model quality. Set `DATA_DIR` to the pilot's `state/` directory to inspect its job through `code-show`.

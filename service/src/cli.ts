@@ -6,6 +6,18 @@ async function main(args: string[]) {
   const [command, ...rest] = args
   const print = (value: unknown) => console.log(JSON.stringify(value, null, 2))
   switch (command) {
+    case 'code-doctor': {
+      if (rest.length) throw new Error('Usage: ted code-doctor')
+      const { codingReadiness } = await import('./coding/readiness.js')
+      const report = await codingReadiness()
+      if (!report.ready) process.exitCode = 1
+      return print(report)
+    }
+    case 'code-pilot': {
+      if (rest.length !== 1) throw new Error('Usage: ted code-pilot <new-output-directory>')
+      const { runOfflinePilot } = await import('./coding/pilot.js')
+      return print(await runOfflinePilot(rest[0]))
+    }
     case 'code-create': {
       if (rest.length !== 1) throw new Error('Usage: ted code-create <owner-brief.json>')
       const { snapshotBrief } = await import('./coding/artifact.js')
@@ -19,6 +31,8 @@ async function main(args: string[]) {
     }
     case 'code-run': {
       if (rest.length !== 1) throw new Error('Usage: ted code-run <id>')
+      const { checkCodingSandbox } = await import('./coding/readiness.js')
+      if (!(await checkCodingSandbox()).ready) throw new Error('Bubblewrap readiness failed; no model call was made. Run code-doctor.')
       const { runCodingJob } = await import('./coding/team.js')
       const { configuredWorker } = await import('./providers/index.js')
       return print(await runCodingJob(store, rest[0], role => configuredWorker(role)))
@@ -87,7 +101,7 @@ async function main(args: string[]) {
       console.log(await think(`Work on task #${task.id}: ${task.title}\n${task.note ?? ''}\nReturn the result and evidence. Do not claim owner acceptance.`, 'cli', undefined, task.id))
       return
     }
-    default: console.log('Maxbot: tasks | runs | team | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id> | code-create <brief.json> | code-show <id> | code-run <id> | code-accept <id> <artifact-id> | code-export <id> <new.patch>')
+    default: console.log('Maxbot: tasks | runs | team | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id> | code-doctor | code-pilot <new-directory> | code-create <brief.json> | code-show <id> | code-run <id> | code-accept <id> <artifact-id> | code-export <id> <new.patch>')
   }
 }
 
