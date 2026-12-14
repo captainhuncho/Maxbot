@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Owner-run, standard-library-only Hermes document export. No API, CLI or model calls."""
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -24,11 +25,15 @@ SENSITIVE_NAME = re.compile(r'(^|[._-])(credentials?|secrets?|tokens?|passwords?
 SECRET = re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-|ghp_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]{16,}|\bAKIA[0-9A-Z]{16}\b|\bBearer\s+[A-Za-z0-9._~+/-]{16,}|\b(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|secret)\s*[:=]\s*[\"\']?[A-Za-z0-9/+_.-]{16,}', re.I)
 
 
+class ExportError(Exception):
+    """A fixed diagnostic authored here, never a source-content exception."""
+
+
 def agent_id(value):
     value = value.strip().lower()
     value = ALIASES.get(value, value)
     if not re.fullmatch(r'[a-z][a-z0-9-]{0,63}', value):
-        raise ValueError('Invalid agent identifier.')
+        raise ExportError('Invalid agent identifier.')
     return value
 
 
@@ -107,7 +112,7 @@ def selections(home):
         for name in sorted(files):
             count += 1
             if count > MAX_FILES:
-                raise ValueError('Skill tree exceeds export scan budget; select a smaller home.')
+                raise ExportError('Skill tree exceeds export scan budget; select a smaller home.')
             # Include Markdown procedures and references, never executable companion assets.
             if name.lower().endswith('.md'):
                 yield str((Path(directory) / name).relative_to(home)), 'skill'
@@ -118,18 +123,18 @@ def collect(home, agent, label):
     total_bytes = 0
     source = {'system': 'hermes', 'reference': f'Owner-selected Hermes home: {home}'}
     if len(source['reference']) > 1000:
-        raise ValueError('Source reference too long.')
+        raise ExportError('Source reference too long.')
     for relative, kind in selections(home):
         ref = f'{label}/{relative}'
         if len(ref) > 950:
-            raise ValueError('Source file reference too long.')
+            raise ExportError('Source file reference too long.')
         text, reason = read_selected(home, relative)
         if reason:
             files.append({'agent': agent, 'path': ref, 'status': 'skipped', 'reason': reason})
             continue
         total_bytes += len(text.encode('utf-8'))
         if total_bytes > MAX_TOTAL:
-            raise ValueError('Selected documents exceed total budget.')
+            raise ExportError('Selected documents exceed total budget.')
         digest = hashlib.sha256(text.encode('utf-8')).hexdigest()
         # At most 22,000 UTF-16 code units, below Maxbot's 24,000-character record limit.
         parts = [text[i:i + 11000] for i in range(0, len(text), 11000)]
@@ -144,39 +149,41 @@ def collect(home, agent, label):
 
 def export(home, agent, output, profiles=(), owner=None):
     home = Path(home).absolute()
-    if home.is_symlink() or not home.is_dir():
-        raise ValueError('Selected home must be an existing non-symlink directory.')
+    if home.is_symlink():
+        raise ExportError('Selected home is a symlink. Select its real Hermes home directory explicitly.')
+    if not home.is_dir():
+        raise ExportError('Selected Hermes home does not exist or is not an accessible directory.')
     home = home.resolve()
     output = Path(output).absolute()
     # Output must be new and outside every input home; no overwrites or source changes.
     parent = output.parent.resolve(strict=True)
     output = parent / output.name
     if output == home or home in output.parents:
-        raise ValueError('Output must be outside the source home.')
+        raise ExportError('Output must be outside the source home.')
     if output.exists() or output.is_symlink():
-        raise ValueError('Output already exists; choose a new directory.')
+        raise ExportError('Output already exists; choose a new directory.')
     agent = agent_id(agent)
     homes = [(home, agent, 'default')]
     mapped = set()
     for mapping in profiles:
         name, separator, who = mapping.partition('=')
         if not separator or not re.fullmatch(r'[a-zA-Z0-9_-]{1,64}', name) or name in mapped:
-            raise ValueError('Use a unique --profile directory-name=agent-id mapping.')
+            raise ExportError('Use a unique --profile directory-name=agent-id mapping.')
         mapped.add(name)
         profile = home / 'profiles' / name
         if (home / 'profiles').is_symlink() or profile.is_symlink() or not profile.is_dir():
-            raise ValueError('Selected profile is missing or linked.')
+            raise ExportError('Selected profile is missing or linked.')
         homes.append((profile, agent_id(who), f'profiles/{name}'))
     target_owner = pwd.getpwnam(owner) if owner else None
     if target_owner and target_owner.pw_uid != os.geteuid() and os.geteuid() != 0:
-        raise ValueError('Changing export ownership requires owner-run sudo.')
+        raise ExportError('Changing export ownership requires owner-run sudo.')
     records, files = [], []
     total_bytes = 0
     for selected, who, label in homes:
         new_records, new_files = collect(selected, who, label)
         total_bytes += sum(len(r['text'].encode('utf-8')) for r in new_records)
         if total_bytes > MAX_TOTAL:
-            raise ValueError('Export exceeds total document budget; export agents separately.')
+            raise ExportError('Export exceeds total document budget; export agents separately.')
         records.extend(new_records)
         files.extend(new_files)
     available = []
@@ -236,8 +243,23 @@ def main():
         print(f"Exported {report['records']} records in {len(report['bundles'])} bundle(s). Review report.json privately; no source content was printed.")
         print('No model calls, source writes, activation or service changes were performed.')
         return 0 if report['records'] else 2
-    except (OSError, ValueError, KeyError):
-        print('Export stopped: check source/profile selection, permissions, size limits and that output is a new directory. No source content was printed.', file=sys.stderr)
+    except ExportError as error:
+        print(f'Export stopped: {error} No source content was printed.', file=sys.stderr)
+        return 1
+    except OSError as error:
+        code = errno.errorcode.get(error.errno, 'UNKNOWN')
+        hint = {errno.ENOENT: 'A required directory is missing; check the source and output parent.',
+                errno.EACCES: 'Permission denied; check the owner-run command and directory access.',
+                errno.EPERM: 'Operation not permitted; check output ownership permissions.',
+                errno.ENOSPC: 'The filesystem has no space left.',
+                errno.EROFS: 'The output filesystem is read-only.'}.get(error.errno, 'Check filesystem access and available resources.')
+        print(f'Export stopped: filesystem error {code}. {hint} No source content was printed.', file=sys.stderr)
+        return 1
+    except KeyError:
+        print('Export stopped: the requested output owner account was not found. No source content was printed.', file=sys.stderr)
+        return 1
+    except ValueError:
+        print('Export stopped: invalid text encoding or export value. No source content was printed.', file=sys.stderr)
         return 1
 
 

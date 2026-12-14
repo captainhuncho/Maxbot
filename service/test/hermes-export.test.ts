@@ -103,3 +103,19 @@ test('total document budget fails before producing partial bundles', () => {
     assert.equal(statSync(join(f.home, 'skills/large-0/SKILL.md')).size, 230000)
   } finally { f.clean() }
 })
+
+test('owner diagnostics identify validation failures without printing paths or source contents', () => {
+  const f = fixture()
+  try {
+    const missing = spawnSync('/usr/bin/python3', ['-I', script, '--home', join(f.root, 'missing-private-path'), '--agent', 'ted', '--output', join(f.root, 'export')], { encoding: 'utf8' })
+    assert.equal(missing.status, 1); assert.match(missing.stderr, /home does not exist/)
+    assert(!missing.stderr.includes('missing-private-path'))
+    const linked = join(f.root, 'linked'); symlinkSync(f.home, linked)
+    const linkResult = spawnSync('/usr/bin/python3', ['-I', script, '--home', linked, '--agent', 'ted', '--output', join(f.root, 'export')], { encoding: 'utf8' })
+    assert.match(linkResult.stderr, /home is a symlink/)
+    const absentParent = f.run([], join(f.root, 'private-parent', 'export'))
+    assert.match(absentParent.stderr, /ENOENT/); assert(!absentParent.stderr.includes('private-parent'))
+    f.run(); const existing = f.run(); assert.match(existing.stderr, /Output already exists/)
+    assert(!existing.stderr.includes('Traceback'))
+  } finally { f.clean() }
+})
