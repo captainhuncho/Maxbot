@@ -13,6 +13,11 @@ async function main(args: string[]) {
       if (!report.ready) process.exitCode = 1
       return print(report)
     }
+    case 'code-pilot-live': {
+      if (rest.length !== 1) throw new Error('Usage: ted code-pilot-live <new-output-directory>')
+      const { runSubscriptionPilot } = await import('./coding/pilot.js')
+      return print(await runSubscriptionPilot(rest[0]))
+    }
     case 'code-pilot': {
       if (rest.length !== 1) throw new Error('Usage: ted code-pilot <new-output-directory>')
       const { runOfflinePilot } = await import('./coding/pilot.js')
@@ -101,7 +106,7 @@ async function main(args: string[]) {
       console.log(await think(`Work on task #${task.id}: ${task.title}\n${task.note ?? ''}\nReturn the result and evidence. Do not claim owner acceptance.`, 'cli', undefined, task.id))
       return
     }
-    default: console.log('Maxbot: tasks | runs | team | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id> | code-doctor | code-pilot <new-directory> | code-create <brief.json> | code-show <id> | code-run <id> | code-accept <id> <artifact-id> | code-export <id> <new.patch>')
+    default: console.log('Maxbot: tasks | runs | team | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id> | code-doctor | code-pilot <new-directory> | code-pilot-live <new-directory> | code-create <brief.json> | code-show <id> | code-run <id> | code-accept <id> <artifact-id> | code-export <id> <new.patch>')
   }
 }
 

@@ -13,6 +13,10 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 24
+      # Legacy API deployment profile; billing must be explicitly opted into.
+      # Subscription CLIs require a separately provisioned signed-in host.
+      - key: COS_ALLOW_API_BILLING
+        value: "0"
       - key: COS_PROVIDER
         value: anthropic
       - key: DATA_DIR

@@ -207,8 +207,8 @@ function context(channel: Channel): string {
 export async function think(input: string, channel: Channel, provider?: ModelProvider, taskId?: string): Promise<string> {
   return recordedTurn({
     store, channel, taskId,
-    providerName: provider ? 'injected' : process.env.COS_PROVIDER ?? 'anthropic',
-    model: process.env.COS_MODEL ?? (process.env.COS_PROVIDER === 'openai' ? '' : 'claude-opus-5-5'),
+    providerName: provider ? 'injected' : process.env.COS_PROVIDER ?? 'codex-cli',
+    model: process.env.COS_MODEL ?? (process.env.COS_PROVIDER === 'anthropic' ? 'claude-opus-5-5' : process.env.COS_PROVIDER === 'openai' ? '' : 'subscription-default'),
     provider: provider ?? await configuredProvider(),
     system: SYSTEM,
     input: `${context(channel)}\n\n---\n\n${input}`,

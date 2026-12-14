@@ -43,7 +43,7 @@ test('Anthropic retains its tool result protocol behind the same core', async ()
 
 test('configuration explicitly selects a provider, with no silent fallback', async () => {
   await assert.rejects(configuredProvider({ COS_PROVIDER: 'unknown' }), /Unsupported/)
-  await assert.rejects(configuredProvider({ COS_PROVIDER: 'openai', OPENAI_API_KEY: 'test-only' }), /COS_MODEL/)
-  const provider = await configuredProvider({ COS_PROVIDER: 'openai', COS_MODEL: 'test-model', OPENAI_API_KEY: 'test-only' })
+  await assert.rejects(configuredProvider({ COS_ALLOW_API_BILLING: '1', COS_PROVIDER: 'openai', OPENAI_API_KEY: 'test-only' }), /COS_MODEL/)
+  const provider = await configuredProvider({ COS_ALLOW_API_BILLING: '1', COS_PROVIDER: 'openai', COS_MODEL: 'test-model', OPENAI_API_KEY: 'test-only' })
   assert.equal(typeof provider.start, 'function')
 })

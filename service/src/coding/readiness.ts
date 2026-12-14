@@ -27,9 +27,9 @@ export async function codingReadiness(env: NodeJS.ProcessEnv = process.env) {
   const workers: Record<string, { configured: boolean }> = {}
   for (const role of ['pho', 'popo'] as const) {
     try {
-      const provider = env[`COS_${role.toUpperCase()}_PROVIDER`] ?? env.COS_PROVIDER ?? 'anthropic'
+      const provider = env[`COS_${role.toUpperCase()}_PROVIDER`] ?? env.COS_PROVIDER ?? 'codex-cli'
       const key = provider === 'openai' ? env.OPENAI_API_KEY : provider === 'anthropic' ? env.ANTHROPIC_API_KEY : undefined
-      if (!key?.trim()) throw new Error('Provider credential missing.')
+      if (['openai', 'anthropic'].includes(provider) && !key?.trim()) throw new Error('Provider credential missing.')
       await configuredWorker(role, env); workers[role] = { configured: true }
     }
     catch { workers[role] = { configured: false } }

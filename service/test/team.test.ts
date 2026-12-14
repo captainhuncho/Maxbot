@@ -143,7 +143,7 @@ test('nine-run budget survives explicit retries', async () => {
 
 test('worker provider overrides require a matching model and do not inherit a foreign provider model', async () => {
   await assert.rejects(configuredWorker('reviewer', { COS_PROVIDER: 'anthropic', COS_MODEL: 'claude-test', COS_REVIEWER_PROVIDER: 'openai', OPENAI_API_KEY: 'test-only' }), /COS_REVIEWER_MODEL/)
-  const worker = await configuredWorker('reviewer', { COS_REVIEWER_PROVIDER: 'openai', COS_REVIEWER_MODEL: 'test-model', OPENAI_API_KEY: 'test-only' })
+  const worker = await configuredWorker('reviewer', { COS_REVIEWER_PROVIDER: 'openai', COS_ALLOW_API_BILLING: '1', COS_REVIEWER_MODEL: 'test-model', OPENAI_API_KEY: 'test-only' })
   assert.equal(worker.providerName, 'openai')
   assert.equal(worker.model, 'test-model')
 })
