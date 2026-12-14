@@ -18,7 +18,7 @@ Source files were preserved. Private migration previews, the pre-import active-r
 
 The export was imported into a fresh database and all records compared equal. A Bubblewrap process with networking isolated, an empty environment, no host home/Hermes mounts and no Hermes credentials loaded restored Ted role/memory and Researcher's skill document, then ran plan/draft/review to `awaiting_owner`. Its provider was a deterministic fixture, not a live LLM. This establishes local storage, restore and context delivery, not complete Hermes parity. The restored smoke-test database is separate from the active service database.
 
-A live-Ted inventory/export-plan request was queued through the required host gate as `r_20261214T104225Z_651a1c`. It is not delivered until Maxwell approves it. No protected Ted storage or credentials were read. Live Hermes memories, installed custom skill contents, task history and approved lessons have not yet been exported/imported.
+Maxwell approved live-Ted request `r_20261214T104225Z_651a1c`, but Ted could not connect to its model service and did not process the inventory. A [model-free owner-run exporter](HERMES-OWNER-EXPORT.md) is now prepared as the next path. The assistant has not read protected Ted storage or credentials. Live Hermes memories, installed custom skill contents, task history and approved lessons have not yet been exported/imported.
 
 ## Local owner commands
 
