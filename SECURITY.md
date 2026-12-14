@@ -5,8 +5,8 @@ Maxbot is Maxwell's AI team (the `mod/` Claude Code plugin) and Ted's always-on 
 ## 1. Security rules
 
 **What is protected**
-- Secrets: Anthropic, Twilio, GitHub keys and the owner's phone number. They exist only as host environment variables (`service/render.yaml` lists them with `sync: false`; `service/.env.example` holds names only).
-- The owner's data: tasks and the text/call log in `cos.json`, the team board, lessons and the action log.
+- Secrets: Anthropic, OpenAI, Twilio, GitHub keys and the owner's phone number. They exist only as host environment variables (`service/render.yaml` lists them with `sync: false`; `service/.env.example` holds names only).
+- The owner's data: tasks, run outputs and the text/call log in `maxbot.sqlite` (imported once from `cos.json`), the team board, lessons and the action log.
 - The projects' repositories: `main` is production and is the owner's alone.
 
 **Who is trusted**
@@ -64,13 +64,15 @@ Tell Maxwell directly, or use GitHub's private vulnerability reporting on `capta
 
 | Data | Where | Protection | Retention |
 |---|---|---|---|
-| Tasks and text/call log | `cos.json` in `DATA_DIR` (`/var/data`, a 1 GB disk on the host per `render.yaml`) | Host disk; written via temp file then rename. | Log keeps the last 200 entries (`store.ts`). Tasks kept until changed. |
+| Tasks, run records and text/call/CLI log | `maxbot.sqlite` in `DATA_DIR` (`/var/data` on the host); legacy `cos.json` preserved after import | Local SQLite transactions and WAL; owner-only database permissions. | Last 200 conversation entries; tasks and runs retained. |
 | Team board, lessons, action log | Claude Code plugin store (`$.store`), on the owner's machine | Owner's machine and account. Log text masked; commands cut to 200 chars. | Action log keeps the last 1000 entries (`LOG_MAX`). |
 | Backups | `~/Backups/maxbot/<dated folder>` on the owner's machine | Owner's disk. Fred audits that they exist and how old they are. | Set by the owner. |
 | Secrets | Host environment variables only | Never in the repo. | Rotated by the owner. |
 
 - Data handling and retention are reviewed by the owner. A backup is only claimed as current with evidence from Fred's audit.
 - Deleting data is the owner's call; the team never deletes.
+
+The standalone CLI is a local owner interface, protected by host access. It exposes no network endpoint. Providers propose tool calls; the core validates names and arguments against the service allowlist before execution. Run leases detect interruption but do not guarantee exactly-once external effects. There is no automatic action replay or cross-provider fallback. Claude mod permissions/lessons remain in that separate runtime; see `service/PROVIDER-MIGRATION.md`.
 
 ## 4. Threat model
 

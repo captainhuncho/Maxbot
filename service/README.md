@@ -1,6 +1,8 @@
-# Chief of staff (phone)
+# Maxbot standalone service and CLI
 
-An always-on AI chief of staff that you can text or call, and that texts or calls you.
+An always-on AI chief of staff with interchangeable Anthropic and OpenAI adapters, a shared local task store, and phone or command-line access. Requires Node 24+.
+
+See [provider migration](PROVIDER-MIGRATION.md) for configuration, standalone CLI commands, storage migration and remaining work. The Claude mod is not yet connected to this shared store.
 
 - **Text it** at its Twilio number: it answers, updates the task board, follows up.
 - **Call it**: a two-way spoken conversation.
@@ -10,7 +12,7 @@ An always-on AI chief of staff that you can text or call, and that texts or call
 ## Setup
 
 1. Twilio: create an account, buy a phone number with Voice and SMS.
-2. Deploy to Render with `render.yaml` (Blueprint). Fill in the secret env vars in the Render dashboard: `ANTHROPIC_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `OWNER_PHONE` (yours, in +1... form) and `PUBLIC_URL` (the Render URL).
+2. Deploy to Render with `render.yaml` (Blueprint). Fill in the secret env vars in the Render dashboard: `COS_PROVIDER`, `COS_MODEL`, the selected provider key (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`), `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `OWNER_PHONE` (yours, in +1... form) and `PUBLIC_URL` (the Render URL).
 3. In Twilio, on the number: set "A message comes in" to `POST {PUBLIC_URL}/sms` and "A call comes in" to `POST {PUBLIC_URL}/voice`.
 4. Text it "hi".
 
