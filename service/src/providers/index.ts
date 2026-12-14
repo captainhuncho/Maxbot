@@ -25,7 +25,7 @@ export async function configuredProvider(env: NodeJS.ProcessEnv = process.env): 
 }
 
 /** Per-role selection is host configuration, never supplied by a model handoff. */
-export async function configuredWorker(role: import('../core/team.js').WorkerRole | 'pho' | 'popo', env: NodeJS.ProcessEnv = process.env) {
+export async function configuredWorker(role: import('../core/team.js').WorkerRole | 'pho' | 'popo' | 'designer' | 'tester' | 'ted', env: NodeJS.ProcessEnv = process.env) {
   const prefix = `COS_${role.toUpperCase()}`
   const providerName = env[`${prefix}_PROVIDER`] ?? env.COS_PROVIDER ?? 'codex-cli'
   const changedProvider = providerName !== (env.COS_PROVIDER ?? 'codex-cli')

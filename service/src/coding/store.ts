@@ -6,8 +6,9 @@ import type { TestEvidence } from './sandbox.js'
 
 export type CodeReview = { artifactId: string; verdict: 'pass' | 'block'; checks: { criterion: number; passed: boolean; evidence: string }[]; security: { passed: boolean; evidence: string } }
 export type CodingJob = {
-  id: string; taskId: string; snapshot: Snapshot; state: 'queued' | 'building' | 'testing' | 'reviewing' | 'awaiting_owner' | 'blocked' | 'done'
+  id: string; taskId: string; projectId?: string; snapshot: Snapshot; state: 'queued' | 'building' | 'testing' | 'reviewing' | 'awaiting_owner' | 'blocked' | 'done'
   runId?: string; artifact?: CodeArtifact; tests?: TestEvidence; review?: CodeReview; reason?: string
+  teamGate?: { state: 'pending' | 'approved' | 'blocked'; artifactId?: string }; revision?: number; previous?: { artifact?: CodeArtifact; tests?: TestEvidence; review?: CodeReview }[]; teamAdvice?: string
   workers?: Record<string, { provider: string; model: string }>; acceptedAt?: string; updatedAt: string
 }
 export function codingRepository(db: DatabaseSync, clock: () => number) {
@@ -47,10 +48,10 @@ export function codingRepository(db: DatabaseSync, clock: () => number) {
     put(job); board(job, 'waiting'); return job
   }
   return {
-    createCodingJob(snapshot: Snapshot): CodingJob {
+    createCodingJob(snapshot: Snapshot, projectId?: string): CodingJob {
       return tx(() => {
         const taskId = String(db.prepare('SELECT id FROM tasks').all().reduce((n, row) => Math.max(n, Number(row.id) || 0), 0) + 1)
-        const job: CodingJob = { id: randomUUID(), taskId, snapshot, state: 'queued', updatedAt: now() }
+        const job: CodingJob = { id: randomUUID(), taskId, projectId, snapshot, ...(projectId ? { teamGate: { state: 'pending' as const }, revision: 0, previous: [] } : {}), state: 'queued', updatedAt: now() }
         const task: Task = { id: taskId, title: snapshot.title, owner: 'pho', workflowId: `code:${job.id}`, status: 'todo', priority: 'normal', updatedAt: now() }
         db.prepare('INSERT INTO tasks VALUES (?,?)').run(taskId, JSON.stringify(task)); put(job); return job
       })
@@ -102,11 +103,32 @@ export function codingRepository(db: DatabaseSync, clock: () => number) {
         putRun({ ...run, status: 'failed', updatedAt: now() }); put(job); board(job, 'waiting'); return job
       })
     },
+    reviseTeamCodingJob(id: string, advice: string) {
+      return tx(() => {
+        const job = recover(get(id))
+        if (!job.projectId || !job.artifact || !['blocked', 'awaiting_owner'].includes(job.state) || (job.revision ?? 0) >= 1 || !advice.trim() || advice.length > 60000) throw new Error('Team revision is unavailable.')
+        job.previous = [...(job.previous ?? []), { artifact: job.artifact, tests: job.tests, review: job.review }]
+        job.revision = (job.revision ?? 0) + 1; job.teamAdvice = advice
+        job.state = 'queued'; job.teamGate = { state: 'pending' }; job.artifact = undefined; job.tests = undefined; job.review = undefined; job.runId = undefined; job.reason = undefined
+        put(job); board(job, 'todo'); return job
+      })
+    },
+    setCodeTeamGate(id: string, artifactId: string, approved: boolean) {
+      return tx(() => {
+        const job = recover(get(id))
+        if (!job.projectId || job.artifact?.id !== artifactId || !['blocked', 'awaiting_owner'].includes(job.state)) throw new Error('Peer decision must bind the current artifact.')
+        if (approved && (!job.tests?.passed || job.review?.verdict !== 'pass' || job.state !== 'awaiting_owner')) throw new Error('Peer approval cannot override failed tests or security review.')
+        job.teamGate = { state: approved ? 'approved' : 'blocked', artifactId }
+        if (!approved) { job.state = 'blocked'; job.reason = 'Peer review requested changes or exhausted the revision budget.' }
+        put(job); board(job, 'waiting'); return job
+      })
+    },
     acceptCodingJob(id: string, artifactId: string) {
       return tx(() => {
         const job = recover(get(id))
         if (job.state !== 'awaiting_owner' || !job.artifact || job.artifact.id !== artifactId || job.tests?.artifactId !== artifactId
           || !job.tests.passed || job.review?.artifactId !== artifactId || job.review.verdict !== 'pass') throw new Error('Only the exact tested and reviewed artifact can be accepted.')
+        if (job.projectId && (job.teamGate?.state !== 'approved' || job.teamGate.artifactId !== artifactId)) throw new Error('Team peer review has not approved this artifact.')
         verifyArtifact(job.artifact)
         job.state = 'done'; job.acceptedAt = now(); put(job); board(job, 'done'); return job
       })

@@ -6,6 +6,23 @@ async function main(args: string[]) {
   const [command, ...rest] = args
   const print = (value: unknown) => console.log(JSON.stringify(value, null, 2))
   switch (command) {
+    case 'project-register': {
+      if (rest.length !== 1) throw new Error('Usage: ted project-register <owner-project.json>')
+      const raw = readFileSync(rest[0], 'utf8')
+      if (raw.length > 32000) throw new Error('Project configuration too large.')
+      const { id, ...scope } = JSON.parse(raw)
+      const { registerProject } = await import('./coordinator/team.js')
+      return print(registerProject(store, id, scope))
+    }
+    case 'team-brief': {
+      const { teamBrief } = await import('./coordinator/team.js')
+      return print(teamBrief(store))
+    }
+    case 'team-work': {
+      if (rest.length) throw new Error('Usage: ted team-work (processes one queued dispatch)')
+      const { workTeamOnce } = await import('./coordinator/team.js')
+      return print(await workTeamOnce(store) ?? { state: 'idle' })
+    }
     case 'code-doctor': {
       if (rest.length) throw new Error('Usage: ted code-doctor')
       const { codingReadiness } = await import('./coding/readiness.js')
@@ -50,6 +67,7 @@ async function main(args: string[]) {
       if (rest.length !== 2) throw new Error('Usage: ted code-export <id> <new-patch-file>')
       const job = store.codingJob(rest[0])
       if (!['awaiting_owner', 'done'].includes(job.state) || !job.artifact) throw new Error('Only tested and reviewed code can be exported.')
+      if (job.projectId && (job.teamGate?.state !== 'approved' || job.teamGate.artifactId !== job.artifact.id)) throw new Error('Team peer review must approve the exact artifact before export.')
       const { exportPatch } = await import('./coding/export.js')
       return print(exportPatch(job.artifact, rest[1]))
     }
@@ -106,7 +124,7 @@ async function main(args: string[]) {
       console.log(await think(`Work on task #${task.id}: ${task.title}\n${task.note ?? ''}\nReturn the result and evidence. Do not claim owner acceptance.`, 'cli', undefined, task.id))
       return
     }
-    default: console.log('Maxbot: tasks | runs | team | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id> | code-doctor | code-pilot <new-directory> | code-pilot-live <new-directory> | code-create <brief.json> | code-show <id> | code-run <id> | code-accept <id> <artifact-id> | code-export <id> <new.patch>')
+    default: console.log('Maxbot: tasks | runs | team | team-brief | team-work | project-register <owner-project.json> | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id> | code-doctor | code-pilot <new-directory> | code-pilot-live <new-directory> | code-create <brief.json> | code-show <id> | code-run <id> | code-accept <id> <artifact-id> | code-export <id> <new.patch>')
   }
 }
 

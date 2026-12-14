@@ -66,7 +66,7 @@ node dist/cli.js workflow-show <workflow-id>
 node dist/cli.js workflow-accept <workflow-id> <draft-artifact-id>
 ```
 
-Ted can queue work with `workflow_create` and inspect it with `workflow_status`. Queuing does not start a worker; the owner invokes `workflow-run`. Neither Ted nor a worker has an acceptance tool. Normal board updates and generic task runners refuse workflow-managed tasks so they cannot bypass the review state machine.
+Ted can queue work with `workflow_create` and inspect it with `workflow_status`. Creating a workflow does not start a worker. Ted can request execution with `team_dispatch`; the separate team worker consumes that queue. The owner may also invoke `workflow-run`. Neither Ted nor a worker has an acceptance tool. Normal board updates and generic task runners refuse workflow-managed tasks so they cannot bypass the review state machine.
 
 Review blocks, provider failures, missing handoffs, refusals, budget exhaustion and expired leases leave a visible blocked workflow. Inspect it, then explicitly use `workflow-retry <id>` followed by `workflow-run <id>`. A blocked review restarts at the draft stage and retains earlier artifacts/reviews. A new draft has a new ID and invalidates the previous review. A workflow has at most nine stage attempts, each with at most six model turns. No automatic retry or provider fallback occurs. Successful stage handoffs commit with their run and board state in one transaction; after restart, execution continues from the next unfinished stage.
 
@@ -161,3 +161,7 @@ Gemini CLI is not installed on the implementation host and is not yet a supporte
 The Render blueprint remains a legacy API deployment profile and now sets `COS_ALLOW_API_BILLING=0`; it will not make model calls until an owner explicitly opts into API billing or provisions a supported subscription CLI host. No deployment or external account settings were changed.
 
 References: [Codex noninteractive mode](https://developers.openai.com/codex/noninteractive/), [Codex configuration](https://developers.openai.com/codex/config-reference/), [Claude CLI reference](https://code.claude.com/docs/en/cli-reference), [Gemini authentication](https://geminicli.com/docs/get-started/authentication/).
+
+## Ted coordination
+
+Ted now has a persisted dispatch queue, owner-registered coding scopes and deterministic evidence briefs. See [COORDINATOR.md](COORDINATOR.md). A separate opt-in worker executes queued work; it does not expand Ted's permissions or replace owner acceptance. No coordinator service deployment has been performed.

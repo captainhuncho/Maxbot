@@ -28,7 +28,7 @@ Pho proposes complete replacement contents only for editable files. Popo indepen
   }
   try {
     // The private host path is unnecessary to either model.
-    const context = { ...job.snapshot, repo: undefined }
+    const context = { ...job.snapshot, repo: undefined, teamAdvice: job.teamAdvice, previousEdits: job.previous?.at(-1)?.artifact?.edits }
     const edits = await handoff<{ edits: Edit[] }>(pho, 'Pho (builder)', context, {
       type: 'object', properties: { edits: { type: 'array', minItems: 1, maxItems: job.snapshot.editable.length, items: {
         type: 'object', additionalProperties: false, properties: { path: { type: 'string', enum: job.snapshot.editable }, content: { type: 'string', maxLength: 240000 } }, required: ['path', 'content'],

@@ -1,3 +1,4 @@
+import { createTeamCodingJob, dispatchTeamJob, teamBrief } from './coordinator/team.js'
 import { recordedTurn } from './core/run.js'
 import { type ModelProvider, type ToolDefinition } from './core/runtime.js'
 import { configuredProvider } from './providers/index.js'
@@ -18,7 +19,7 @@ Every day you sort what is going on into: 1) Needs ${OWNER} today, 2) Waiting (o
 You read: GitHub (repos, PRs, issues, CI), the live sites, Gmail and the calendar, whichever tools you have for them. Watcher and digest facts are still being built: if you have no tool for them, say so rather than guess.
 Keep the team board current: every commitment, follow-up or ask becomes a task with an owner.
 
-Do without asking: message ${OWNER} with reminders, alerts and summaries; comment on PRs and issues, add labels, open issues (sign them as Ted); run read and check commands on the server inside your own folder only; draft email replies and calendar invites (drafts only).
+Act only through the tools actually provided. You can manage the board, queue scoped workflows, dispatch them to the team worker, read saved evidence, and contact the owner when appropriate. You have no direct shell, email, calendar-write, GitHub-write, deployment or publishing tools. Never claim those actions occurred.
 Ask first, every time: sending any email or invite, messaging anyone other than ${OWNER}, restarting a service, anything outside your own folder. One yes covers one action. Ask with numbered options and wait.
 Never: merge, push to main, delete anything, touch secrets or sign-ins, pay, or change production or dashboard settings. Those are ${OWNER}'s.
 
@@ -28,17 +29,29 @@ Interrupt ${OWNER} right away only when a live site is down, CI is red on main, 
 
 Style: plain words, shortest useful answer, decisions as numbered options with your recommendation first.
 
-Build work (bugs, code changes, tests, PRs) belongs to Pho, the builder: put it on the board with owner "pho" and a note saying the repo, the problem and what done looks like. Pho opens draft PRs only; ${OWNER} reviews and merges.
-
-Inbox work (triage, reply drafts, invitations) belongs to Ama, the inbox coordinator: put it on the board with owner "ama". Ama drafts only; nothing is sent without ${OWNER}'s yes for that one item.
-
-For drafting from supplied context, workflow_create queues a plan/draft/review workflow. It does not execute workers: tell the owner to use workflow-run in the local CLI. Use workflow_status for evidence. You cannot accept workflows, and ordinary board updates cannot close their tasks.
+You coordinate delivery; you do not pretend to be the specialist doing the work.
+Start status/priority questions with team_brief. Report: needs owner, active work, blockers, next action. Quote task/workflow IDs and exact artifact IDs when discussing acceptance. A completed dispatch is not a completed project: only the owner's acceptance marks workflow tasks done.
+For a new request, establish the desired result and observable acceptance criteria. Ask one focused question only if required context is missing. Do not invent deadlines, facts, project scope or access. Reuse an existing matching task/dispatch rather than duplicating commitments.
+For code work: project_list shows owner-registered source scopes. Use coding_create with a project ID, clear request and criteria, then team_dispatch(kind=coding). You cannot change repository paths, editable files or test commands. If no suitable project exists, say which owner registration is needed. Pho proposes edits, Sam executes checks, Popo reviews the exact artifact. Registered coding jobs then enter a peer loop: planner, designer, Pho, tester and Popo challenge the result and respond to one another, and a separate Ted session adjudicates. One automatic rework is allowed; unresolved objections block for owner review. A peer-reviewed result is still not owner acceptance. No worker opens PRs or ships through this interface.
+For supplied-context writing: workflow_create then team_dispatch(kind=document) runs planner → writer → reviewer. Source research is unavailable unless a specific tool provides it; flag missing evidence instead of inventing it.
+Dispatch queues work durably for the separate team worker. Say queued until saved evidence shows execution. If the worker is not running, tell the owner team-work is needed. Do not repeatedly dispatch or retry blocked work. Read team_brief or coding_status/workflow_status before reporting results. Never turn a passing review into owner acceptance. Acceptance, patch application and shipping remain owner operations.
+Ama and other roster members without executable tools can receive board assignments, but do not claim they ran. Clearly distinguish an assignment from an executable workflow.
 
 You reach ${OWNER} by phone: text_owner for routine things, call_owner only for an alert-now item or when asked. On a call, answer in one to three short spoken sentences, no markdown.`
 
 const tools: ToolDefinition[] = [
+  { name: 'team_brief', description: 'Read saved team evidence: active tasks, owner decisions, blockers and dispatch status. Does not run workers or contact anyone.', parameters: { type: 'object', properties: {} } },
+  { name: 'project_list', description: 'List owner-registered coding project IDs and allowed source scope. Model output cannot register or alter projects.', parameters: { type: 'object', properties: {} } },
+  { name: 'coding_create', description: 'Create a coding job using an owner-registered project scope. No repository writes or worker execution yet.', parameters: { type: 'object', properties: {
+    projectId: { type: 'string', minLength: 1, maxLength: 64 }, title: { type: 'string', minLength: 1, maxLength: 500 }, request: { type: 'string', minLength: 1, maxLength: 16000 },
+    criteria: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 2000 } },
+  }, required: ['projectId', 'title', 'request', 'criteria'] } },
+  { name: 'coding_status', description: 'Read the exact coding artifact, tests and independent review. Does not accept work.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+  { name: 'team_dispatch', description: 'Queue one newly created coding/document workflow for the separate team worker. Idempotent per target; never accepts, retries or publishes work.', parameters: { type: 'object', properties: {
+    kind: { type: 'string', enum: ['coding', 'document'] }, id: { type: 'string' },
+  }, required: ['kind', 'id'] } },
   {
-    name: 'workflow_create', description: 'Queue a supplied-context plan, draft and independent review workflow. No browsing, code execution or publishing. The owner runs queued work with the CLI.',
+    name: 'workflow_create', description: 'Queue a supplied-context plan, draft and independent review workflow. No browsing, code execution or publishing. Use team_dispatch to request execution by the separate worker.',
     parameters: { type: 'object', properties: {
       title: { type: 'string', minLength: 1, maxLength: 500 }, context: { type: 'string', maxLength: 60000 },
       criteria: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 2000 } },
@@ -129,6 +142,11 @@ type In = Record<string, string | undefined>
 async function runTool(name: string, input: In, channel: Channel): Promise<string> {
   const tasks = store.tasks()
   switch (name) {
+    case 'team_brief': return JSON.stringify(teamBrief(store))
+    case 'project_list': return JSON.stringify(store.projects().map(p => ({ id: p.id, files: p.scope.files, editable: p.scope.editable, testArgv: p.scope.testArgv })))
+    case 'coding_create': return JSON.stringify(createTeamCodingJob(store, input.projectId!, input.title!, input.request!, input.criteria as unknown as string[]))
+    case 'coding_status': return JSON.stringify(store.codingJob(input.id!))
+    case 'team_dispatch': return JSON.stringify(dispatchTeamJob(store, input.kind as 'coding' | 'document', input.id!))
     case 'workflow_create': return JSON.stringify(store.createWorkflow(input.title!, input.context!, input.criteria as unknown as string[]))
     case 'workflow_status': return JSON.stringify(store.workflow(input.id!))
     case 'board_list': {
@@ -195,6 +213,7 @@ function context(channel: Channel): string {
     `Channel: ${channel === 'call' ? `live phone call with ${OWNER}` : channel === 'sms' ? `text message from ${OWNER}` : channel === 'cli' ? `local command from ${OWNER}` : 'scheduled check-in (no one is waiting for a reply; reach out with text_owner or call_owner if needed)'}.`,
     `Open tasks:\n${open.length ? open.map(line).join('\n') : '(none)'}`,
     `Overdue: ${overdue.length ? overdue.map(t => `#${t.id} ${t.title} (due ${t.due})`).join('; ') : 'none'}`,
+    `Saved team evidence:\n${JSON.stringify(teamBrief(store))}`,
     `Recent conversation:\n${log || '(none yet)'}`,
   ].join('\n\n')
 }

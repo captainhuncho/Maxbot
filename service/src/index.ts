@@ -1,3 +1,4 @@
+import { startTeamWorker } from './coordinator/worker.js'
 import express, { type Request, type Response, type NextFunction } from 'express'
 import cron from 'node-cron'
 
@@ -128,6 +129,9 @@ cron.schedule(
     ),
   { timezone: TZ },
 )
+
+// Explicit host opt-in; authenticated requests may queue work without blocking webhook replies.
+if (process.env.COS_TEAM_WORKER === '1') startTeamWorker(store, Number(process.env.COS_TEAM_WORKER_MAX_JOBS ?? 5))
 
 const port = Number(process.env.PORT ?? 3000)
 app.listen(port, () => console.log(`chief of staff listening on ${port}`))

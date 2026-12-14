@@ -32,7 +32,7 @@ Schedules are set by `MORNING_BRIEF_CRON` and `EVENING_WRAP_CRON` in `TIMEZONE`.
 
 ## Specialist document workflow
 
-Use `npm run ted -- workflow-create <title> <context> <criterion>...`, then `workflow-run <id>`. Planner, writer and reviewer use independently configurable providers. The reviewed draft waits for `workflow-accept <id> <artifact-id>` from the local owner; no publishing occurs. See [phase 3](PROVIDER-MIGRATION.md#phase-3-scoped-specialists-and-durable-handoffs) for limits and recovery. Ted can queue and inspect these workflows, but the owner starts execution through the CLI.
+Use `npm run ted -- workflow-create <title> <context> <criterion>...`, then `workflow-run <id>`. Planner, writer and reviewer use independently configurable providers. The reviewed draft waits for `workflow-accept <id> <artifact-id>` from the local owner; no publishing occurs. See [phase 3](PROVIDER-MIGRATION.md#phase-3-scoped-specialists-and-durable-handoffs) for limits and recovery. Ted can queue, dispatch and inspect these workflows; a separate team worker executes persisted dispatches.
 
 ## Next
 
@@ -40,3 +40,7 @@ Use `npm run ted -- workflow-create <title> <context> <criterion>...`, then `wor
 - Isolated coding/test workers, shared lessons and approvals, and a provider-independent dashboard.
 
 Scoped coding jobs now support **Pho edits → Sam sandbox checks → Popo review → owner acceptance**, with patch export and no writes to the source repository. See [phase 4](PROVIDER-MIGRATION.md#phase-4-pho--sam--popo--owner) for the owner brief, Linux requirements, supported Node profile and limitations.
+
+## Ted coordination
+
+Ted now turns requests into scoped jobs, dispatches them through a durable queue, and reports evidence and owner decisions. See [coordinator setup](COORDINATOR.md) for owner-controlled project registration, `team-brief`, `team-work`, and the optional bounded continuous worker. Acceptance and shipping remain owner operations.
