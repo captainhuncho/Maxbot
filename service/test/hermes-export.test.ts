@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, symlinkSync, linkSync, rmSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync, symlinkSync, linkSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createStore } from '../src/core/store.ts'
@@ -94,12 +94,14 @@ test('empty exports report gaps, outputs never overwrite or write into the sourc
 })
 
 
-test('total document budget fails before producing partial bundles', () => {
+test('document budget preserves a clearly reported partial export', () => {
   const f = fixture()
   try {
     for (let i = 0; i < 70; i++) f.put(`skills/large-${i}/SKILL.md`, 'A'.repeat(230000))
-    const result = f.run(); assert.equal(result.status, 1)
-    assert(!existsSync(join(f.root, 'export')))
+    const result = f.run(); assert.equal(result.status, 0)
+    assert.match(result.stdout, /PARTIAL SELECTION/)
+    assert(f.report().selectionLimits.some((x: { reason: string }) => x.reason === 'document-byte-limit'))
+    assert(f.bundles().flatMap(b => normalizeBundle(b).records).length > 0)
     assert.equal(statSync(join(f.home, 'skills/large-0/SKILL.md')).size, 230000)
   } finally { f.clean() }
 })
@@ -117,5 +119,27 @@ test('owner diagnostics identify validation failures without printing paths or s
     assert.match(absentParent.stderr, /ENOENT/); assert(!absentParent.stderr.includes('private-parent'))
     f.run(); const existing = f.run(); assert.match(existing.stderr, /Output already exists/)
     assert(!existing.stderr.includes('Traceback'))
+  } finally { f.clean() }
+})
+
+
+test('oversized skill trees retain roles and memory; owner can skip or batch skills', () => {
+  const f = fixture()
+  try {
+    f.put('SOUL.md', 'Ted role'); f.put('memories/MEMORY.md', 'Ted memory')
+    f.put('skills/large/SKILL.md', 'Large skill main document')
+    for (let i = 0; i < 4002; i++) f.put(`skills/large/asset-${i}.txt`, 'Ignored asset')
+    f.put('skills/small/SKILL.md', 'Small skill')
+    assert.equal(f.run().status, 0)
+    assert(f.report().selectionLimits.some((x: { reason: string }) => x.reason === 'skill-scan-limit'))
+    const records = f.bundles().flatMap(b => normalizeBundle(b).records)
+    assert(records.some(r => r.text === 'Ted memory')); assert(records.some(r => r.text === 'Large skill main document'))
+    const only = join(f.root, 'only'); assert.equal(f.run(['--skip-skills'], only).status, 0)
+    const onlyBundle = normalizeBundle(JSON.parse(readFileSync(join(only, 'bundle-001.json'), 'utf8')))
+    assert.equal(onlyBundle.records.length, 2); assert(!onlyBundle.records.some(r => r.kind === 'skill'))
+    const small = join(f.root, 'small'); assert.equal(f.run(['--skill-dir', 'small'], small).status, 0)
+    const smallBundle = normalizeBundle(JSON.parse(readFileSync(join(small, 'bundle-001.json'), 'utf8')))
+    assert(smallBundle.records.some(r => r.text === 'Small skill')); assert(!smallBundle.records.some(r => r.text === 'Large skill main document'))
+    assert.equal(f.run(['--skill-dir', '../outside'], join(f.root, 'bad')).status, 1)
   } finally { f.clean() }
 })

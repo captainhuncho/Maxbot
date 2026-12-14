@@ -94,37 +94,57 @@ def read_selected(home, relative):
         os.close(directory)
 
 
-def selections(home):
+def selections(home, limits, skip_skills=False, skill_dir=None):
     # No config files, databases, history, environment, auth, pending approvals or scripts.
     yield 'SOUL.md', 'role'
     yield 'AGENTS.md', 'role'
     yield 'memories/MEMORY.md', 'memory'
     yield 'memories/USER.md', 'memory'
+    if skip_skills:
+        limits.append({'reason': 'skills-not-selected'})
+        return
     skills = home / 'skills'
+    if skills.is_symlink():
+        limits.append({'reason': 'linked-skills-root-not-selected'})
+        return
+    if skill_dir:
+        parts = Path(skill_dir).parts
+        if Path(skill_dir).is_absolute() or not parts or any(p in ('.', '..') or p.startswith('.') or SENSITIVE_NAME.search(p) for p in parts):
+            raise ExportError('Skill directory must be a relative non-sensitive path within skills.')
+        for part in parts:
+            skills = skills / part
+            if skills.is_symlink():
+                raise ExportError('Selected skill directory is linked.')
+        if not skills.is_dir():
+            raise ExportError('Selected skill directory does not exist.')
     if not skills.is_dir() or skills.is_symlink():
         return
     count = 0
     for directory, dirs, files in os.walk(skills, followlinks=False):
         dirs[:] = sorted(d for d in dirs if not d.startswith('.') and not SENSITIVE_NAME.search(d)
+                         and d not in ('node_modules', '__pycache__', 'venv')
                          and not (Path(directory) / d).is_symlink())
         if len(Path(directory).relative_to(skills).parts) >= 8:
             dirs[:] = []
-        for name in sorted(files):
+        for name in sorted(files, key=lambda n: (n != 'SKILL.md', n)):
             count += 1
             if count > MAX_FILES:
-                raise ExportError('Skill tree exceeds export scan budget; select a smaller home.')
+                limits.append({'reason': 'skill-scan-limit', 'limit': MAX_FILES,
+                               'stoppedBefore': str((Path(directory) / name).relative_to(home))})
+                return
             # Include Markdown procedures and references, never executable companion assets.
             if name.lower().endswith('.md'):
                 yield str((Path(directory) / name).relative_to(home)), 'skill'
 
 
-def collect(home, agent, label):
+def collect(home, agent, label, skip_skills=False, skill_dir=None):
     records, files = [], []
     total_bytes = 0
     source = {'system': 'hermes', 'reference': f'Owner-selected Hermes home: {home}'}
     if len(source['reference']) > 1000:
         raise ExportError('Source reference too long.')
-    for relative, kind in selections(home):
+    limits = []
+    for relative, kind in selections(home, limits, skip_skills, skill_dir):
         ref = f'{label}/{relative}'
         if len(ref) > 950:
             raise ExportError('Source file reference too long.')
@@ -132,9 +152,11 @@ def collect(home, agent, label):
         if reason:
             files.append({'agent': agent, 'path': ref, 'status': 'skipped', 'reason': reason})
             continue
-        total_bytes += len(text.encode('utf-8'))
-        if total_bytes > MAX_TOTAL:
-            raise ExportError('Selected documents exceed total budget.')
+        length = len(text.encode('utf-8'))
+        if total_bytes + length > MAX_TOTAL:
+            limits.append({'reason': 'document-byte-limit', 'limit': MAX_TOTAL, 'stoppedBefore': relative})
+            break
+        total_bytes += length
         digest = hashlib.sha256(text.encode('utf-8')).hexdigest()
         # At most 22,000 UTF-16 code units, below Maxbot's 24,000-character record limit.
         parts = [text[i:i + 11000] for i in range(0, len(text), 11000)]
@@ -144,10 +166,10 @@ def collect(home, agent, label):
                             'sourceRef': f'{ref} (part {index + 1}/{len(parts)})',
                             'sourceApproval': 'unknown', 'provenance': source})
         files.append({'agent': agent, 'path': ref, 'status': 'included', 'sha256': digest, 'parts': len(parts)})
-    return records, files
+    return records, files, limits
 
 
-def export(home, agent, output, profiles=(), owner=None):
+def export(home, agent, output, profiles=(), owner=None, skip_skills=False, skill_dir=None):
     home = Path(home).absolute()
     if home.is_symlink():
         raise ExportError('Selected home is a symlink. Select its real Hermes home directory explicitly.')
@@ -178,9 +200,11 @@ def export(home, agent, output, profiles=(), owner=None):
     if target_owner and target_owner.pw_uid != os.geteuid() and os.geteuid() != 0:
         raise ExportError('Changing export ownership requires owner-run sudo.')
     records, files = [], []
+    selection_limits = []
     total_bytes = 0
     for selected, who, label in homes:
-        new_records, new_files = collect(selected, who, label)
+        new_records, new_files, limits = collect(selected, who, label, skip_skills, skill_dir)
+        selection_limits.extend({'agent': who, 'home': label, **limit} for limit in limits)
         total_bytes += sum(len(r['text'].encode('utf-8')) for r in new_records)
         if total_bytes > MAX_TOTAL:
             raise ExportError('Export exceeds total document budget; export agents separately.')
@@ -190,6 +214,19 @@ def export(home, agent, output, profiles=(), owner=None):
     directory = home / 'profiles'
     if directory.is_dir() and not directory.is_symlink():
         available = sorted(p.name for p in directory.iterdir() if p.is_dir() and not p.is_symlink())
+    skill_directories = []
+    for selected, who, label in homes:
+        root = selected / 'skills'
+        names, truncated = [], False
+        if root.is_dir() and not root.is_symlink():
+            with os.scandir(root) as entries:
+                for index, entry in enumerate(entries):
+                    if index >= 1000:
+                        truncated = True
+                        break
+                    if not entry.name.startswith('.') and not SENSITIVE_NAME.search(entry.name) and entry.is_dir(follow_symlinks=False):
+                        names.append(entry.name)
+        skill_directories.append({'agent': who, 'home': label, 'directories': sorted(names), 'truncated': truncated})
     bundles = []
     source = {'system': 'hermes', 'reference': 'Owner-run document export; original per-record home retained'}
     current = {'version': 1, 'source': source, 'records': []}
@@ -203,6 +240,9 @@ def export(home, agent, output, profiles=(), owner=None):
         bundles.append(current)
     report = {'version': 1, 'createdAt': datetime.now(timezone.utc).isoformat(), 'records': len(records),
               'files': files, 'availableProfiles': available, 'selectedProfiles': sorted(mapped),
+              'selectionLimits': selection_limits, 'partial': bool(selection_limits),
+              'skillDirectory': skill_dir, 'skillsSelected': not skip_skills,
+              'availableSkillDirectories': skill_directories,
               'omittedScope': ['credentials/config/environment', 'conversation history and databases', 'pending approvals and lesson approval state', 'skill scripts, binaries and other non-Markdown assets', 'external/symlinked skill directories', 'unmapped profiles'],
               'sourceApproval': 'unknown for every record; export does not activate anything',
               'secretScreening': 'Known filenames and common credential patterns excluded. Not a guarantee; owner must privately review before import.',
@@ -236,11 +276,16 @@ def main():
     parser.add_argument('--agent', required=True, help='Agent owning the default home, e.g. ted')
     parser.add_argument('--output', required=True, help='New private directory outside the source')
     parser.add_argument('--profile', action='append', default=[], help='Explicit profile-directory=agent-id; repeat for team members')
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--skip-skills', action='store_true', help='Export roles and memory first; do not scan skills')
+    selection.add_argument('--skill-dir', help='Select one relative subdirectory under skills for a smaller batch')
     parser.add_argument('--owner', help='Return output ownership to this account when running with sudo')
     args = parser.parse_args()
     try:
-        report = export(args.home, args.agent, args.output, args.profile, args.owner)
+        report = export(args.home, args.agent, args.output, args.profile, args.owner, args.skip_skills, args.skill_dir)
         print(f"Exported {report['records']} records in {len(report['bundles'])} bundle(s). Review report.json privately; no source content was printed.")
+        if report['partial']:
+            print('PARTIAL SELECTION: see selectionLimits in report.json. Export remaining skills in smaller --skill-dir batches using new output directories.')
         print('No model calls, source writes, activation or service changes were performed.')
         return 0 if report['records'] else 2
     except ExportError as error:

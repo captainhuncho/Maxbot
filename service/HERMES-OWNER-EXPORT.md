@@ -34,6 +34,12 @@ Credentials, config/environment files, databases, conversation transcripts, pend
 
 Every exported record has `sourceApproval: unknown`. The exporter does not infer approved lessons from memories or prompts. Source text cannot grant permissions or authorize actions after import.
 
+## Large skill catalogs
+
+For a reliable first pass of roles and memory, append `--skip-skills` to the command. No skill document is read in that mode; the report still lists up to 1,000 immediate skill-directory entries as metadata to help choose later batches.
+
+Use `--skill-dir <relative-directory-under-skills>` in a later run with a new output directory to export a smaller skill batch. Roles and memory are included again; stable record IDs let the importer identify unchanged records. Review partial-selection markers and never treat a bounded batch as the whole catalog. Do not change `--home` to a skill directory: keep the actual Hermes home and select the subtree with `--skill-dir`.
+
 ## Other team profiles
 
 `report.json` lists visible profile directory names in `availableProfiles`, but their contents are not exported automatically. If you know that profile `work` belongs to Sam, add an explicit mapping on a new export:
@@ -50,7 +56,7 @@ Repeat `--profile directory-name=agent-id` for other known team members. Known a
 - `bundle-001.json`, possibly additional numbered bundles: directly compatible with Maxbot identity bundle v1.
 - `report.json`: included/skipped source paths, reasons, per-file hashes, part counts, bundle hashes, profile inventory and scope limitations. It contains no document bodies, but still has private metadata.
 
-Long documents are split losslessly into ordered records to fit the importer's record limit. Bundle sizes and record counts are bounded. All text remains in the export; runtime context budgets can omit some records from an individual model session and report that count. Files over 256 KB are skipped; total selected text over 16 MB fails the export, so export agents separately if needed. This is a per-file stable read, not an atomic backup of a live home. For a consistent point in time, pause writes through your normal owner controls first; the script will not stop anything itself.
+Long documents are split losslessly into ordered records to fit the importer's record limit. Bundle sizes and record counts are bounded. All text remains in the export; runtime context budgets can omit some records from an individual model session and report that count. Files over 256 KB are skipped. Within a home, the 4,000-file skill scan limit or 16 MB document limit now ends collection with a clearly marked partial export instead of discarding roles, memory and already collected skills. `selectionLimits` records the stopping point; the terminal prints PARTIAL SELECTION. Across multiple selected homes the aggregate 16 MB limit still fails the run, so export agents separately if needed. This is a per-file stable read, not an atomic backup of a live home. For a consistent point in time, pause writes through your normal owner controls first; the script will not stop anything itself.
 
 After private review, stage a bundle without activating it:
 
@@ -64,4 +70,4 @@ Repeat only for the numbered `bundle-*.json` files listed in the report, not `re
 
 ## Validation
 
-The service suite contains exporter fixtures covering source preservation, private permissions, import compatibility, credential indicators, links, invalid text, explicit profile mapping, Unicode/large-document splitting, missing input and refusal to overwrite or write into the source. No real Hermes storage or credentials were used. Exit 0 means records exported, 2 means no records found (inspect report), and 1 means the run failed (do not import a partial output).
+The service suite contains exporter fixtures covering source preservation, private permissions, import compatibility, credential indicators, links, invalid text, explicit profile mapping, Unicode/large-document splitting, missing input and refusal to overwrite or write into the source. No real Hermes storage or credentials were used. Exit 0 means records exported (possibly a clearly flagged partial selection), 2 means no records found (inspect report), and 1 means the run failed (do not import a partial output).
