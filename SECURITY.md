@@ -74,6 +74,8 @@ Tell Maxwell directly, or use GitHub's private vulnerability reporting on `capta
 
 The standalone CLI is a local owner interface, protected by host access. It exposes no network endpoint. Providers propose tool calls; the core validates names and arguments against the service allowlist before execution. Run leases detect interruption but do not guarantee exactly-once external effects. There is no automatic action replay or cross-provider fallback. Claude mod permissions/lessons remain in that separate runtime; see `service/PROVIDER-MIGRATION.md`.
 
+Document workflows expose only a task-scoped handoff tool to each specialist. The host binds reviews to immutable draft IDs and requires a check for every criterion. Workflow tasks cannot be closed by the normal board tool. Only the local owner CLI exposes acceptance of the current reviewed artifact; acceptance does not publish or execute anything externally. Stage attempts are capped at nine per workflow and six model turns per stage. Provider selection is host configuration. These guarantees do not migrate the Claude mod’s separate policy system.
+
 ## 4. Threat model
 
 **Scope of the guards.** The team's guards are local safeguards in its tooling. Repository-side protection (branch rules and hooks on each machine) is the owner's separate step.

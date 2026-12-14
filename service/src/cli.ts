@@ -5,6 +5,33 @@ async function main(args: string[]) {
   const [command, ...rest] = args
   const print = (value: unknown) => console.log(JSON.stringify(value, null, 2))
   switch (command) {
+    case 'team': {
+      const { TEAM } = await import('./core/team.js')
+      return print(TEAM)
+    }
+    case 'workflow-create': {
+      const [title, context, ...criteria] = rest
+      if (!title || context === undefined || !criteria.length) throw new Error('Usage: ted workflow-create <title> <context> <criterion> [criterion...]')
+      return print(store.createWorkflow(title, context, criteria))
+    }
+    case 'workflow-show': {
+      if (rest.length !== 1) throw new Error('Usage: ted workflow-show <id>')
+      return print(store.workflow(rest[0]))
+    }
+    case 'workflow-run': {
+      if (rest.length !== 1) throw new Error('Usage: ted workflow-run <id>')
+      const { runWorkflow } = await import('./core/team.js')
+      const { configuredWorker } = await import('./providers/index.js')
+      return print(await runWorkflow(store, rest[0], role => configuredWorker(role)))
+    }
+    case 'workflow-retry': {
+      if (rest.length !== 1) throw new Error('Usage: ted workflow-retry <id>')
+      return print(store.retryWorkflow(rest[0]))
+    }
+    case 'workflow-accept': {
+      if (rest.length !== 2) throw new Error('Usage: ted workflow-accept <id> <reviewed-artifact-id>')
+      return print(store.acceptWorkflow(rest[0], rest[1]))
+    }
     case 'tasks': return print(store.tasks())
     case 'runs': return print(store.runs())
     case 'task-add': {
@@ -31,7 +58,7 @@ async function main(args: string[]) {
       console.log(await think(`Work on task #${task.id}: ${task.title}\n${task.note ?? ''}\nReturn the result and evidence. Do not claim owner acceptance.`, 'cli', undefined, task.id))
       return
     }
-    default: console.log('Maxbot: tasks | runs | task-add <title> | task-run <id> | ask <request>')
+    default: console.log('Maxbot: tasks | runs | team | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id>')
   }
 }
 

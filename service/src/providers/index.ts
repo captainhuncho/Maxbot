@@ -16,3 +16,15 @@ export async function configuredProvider(env: NodeJS.ProcessEnv = process.env): 
   }
   throw new Error('Unsupported COS_PROVIDER. Choose anthropic or openai.')
 }
+
+/** Per-role selection is host configuration, never supplied by a model handoff. */
+export async function configuredWorker(role: import('../core/team.js').WorkerRole, env: NodeJS.ProcessEnv = process.env) {
+  const prefix = `COS_${role.toUpperCase()}`
+  const providerName = env[`${prefix}_PROVIDER`] ?? env.COS_PROVIDER ?? 'anthropic'
+  const changedProvider = providerName !== (env.COS_PROVIDER ?? 'anthropic')
+  const model = env[`${prefix}_MODEL`] ?? (changedProvider ? undefined : env.COS_MODEL)
+    ?? (providerName === 'anthropic' ? 'claude-opus-5-5' : undefined)
+  if (!model) throw new Error(`Set ${prefix}_MODEL for the selected worker provider.`)
+  const provider = await configuredProvider({ ...env, COS_PROVIDER: providerName, COS_MODEL: model })
+  return { provider, providerName, model }
+}

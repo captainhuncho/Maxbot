@@ -1,3 +1,4 @@
+import { workflowRepository } from './workflows.js'
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -5,13 +6,13 @@ import { DatabaseSync } from 'node:sqlite'
 
 export type TaskStatus = 'todo' | 'doing' | 'waiting' | 'done'
 export type Task = {
-  id: string; title: string; owner: string; status: TaskStatus
+  id: string; title: string; owner: string; status: TaskStatus; workflowId?: string
   priority: 'high' | 'normal' | 'low'; due?: string; note?: string; updatedAt: string
 }
 export type LogEntry = { at: string; who: 'owner' | 'cos'; channel: 'sms' | 'call' | 'schedule' | 'cli'; text: string }
 export type RunStatus = 'running' | 'completed' | 'refused' | 'incomplete' | 'step_limit' | 'failed' | 'interrupted'
 export type Run = {
-  id: string; taskId?: string; channel: string; provider: string; model: string
+  id: string; taskId?: string; workflowId?: string; role?: string; channel: string; provider: string; model: string
   status: RunStatus; steps: number; startedAt: string; updatedAt: string; leaseUntil: string; output?: string
 }
 
@@ -72,6 +73,7 @@ export function createStore(dir: string, clock: () => number = Date.now) {
   } catch (error) { db.close(); throw error }
 
   return {
+    ...workflowRepository(db, clock),
     close: () => db.close(),
     tasks: taskRows,
     addTask(input: Omit<Task, 'id' | 'updatedAt'>): Task {
@@ -86,6 +88,7 @@ export function createStore(dir: string, clock: () => number = Date.now) {
       return transaction(() => {
         const old = taskRows().find(task => task.id === id)
         if (!old) return undefined
+        if (old.workflowId) throw new Error('Workflow tasks are managed by the handoff and owner acceptance operations.')
         const task = { ...old, ...patch, id, updatedAt: now() }
         saveTask(task)
         return task
@@ -104,6 +107,7 @@ export function createStore(dir: string, clock: () => number = Date.now) {
         if (input.taskId) {
           const task = taskRows().find(t => t.id === input.taskId)
           if (!task) throw new Error('Task does not exist.')
+          if (task.workflowId) throw new Error('Use the specialist workflow runner for this task.')
           if (task.status === 'done') throw new Error('Task is already done.')
           if (runRows().some(r => r.taskId === input.taskId && r.status === 'running')) throw new Error('Task already has an active run.')
           saveTask({ ...task, status: 'doing', updatedAt: now() })
@@ -123,7 +127,7 @@ export function createStore(dir: string, clock: () => number = Date.now) {
     finishRun(id: string, status: Exclude<RunStatus, 'running' | 'interrupted'>, output?: string) {
       transaction(() => {
         const run = runRows().find(r => r.id === id)
-        if (!run || run.status !== 'running') throw new Error('Run is no longer active.')
+        if (!run || run.status !== 'running' || run.workflowId) throw new Error('Run is no longer active or is managed by a workflow.')
         saveRun({ ...run, status, output, updatedAt: now() })
         const task = taskRows().find(t => t.id === run.taskId)
         // Finishing a model run is not owner acceptance of its deliverable.

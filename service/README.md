@@ -26,7 +26,11 @@ npm run dev
 
 Schedules are set by `MORNING_BRIEF_CRON` and `EVENING_WRAP_CRON` in `TIMEZONE`.
 
+## Specialist document workflow
+
+Use `npm run ted -- workflow-create <title> <context> <criterion>...`, then `workflow-run <id>`. Planner, writer and reviewer use independently configurable providers. The reviewed draft waits for `workflow-accept <id> <artifact-id>` from the local owner; no publishing occurs. See [phase 3](PROVIDER-MIGRATION.md#phase-3-scoped-specialists-and-durable-handoffs) for limits and recovery. Ted can queue and inspect these workflows, but the owner starts execution through the CLI.
+
 ## Next
 
 - Gmail and Calendar access (Google OAuth) so briefs include your inbox and schedule.
-- Specialist agents (researcher, writer) the chief of staff can hand work to.
+- Isolated coding/test workers, shared lessons and approvals, and a provider-independent dashboard.

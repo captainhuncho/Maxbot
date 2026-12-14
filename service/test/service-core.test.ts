@@ -31,3 +31,20 @@ test('Ted executes board tools through the neutral core and persists the result'
   assert.equal(store.runs()[0].status, 'completed')
   assert.equal(store.runs()[0].output, 'Task added')
 })
+
+test('Ted can queue a workflow but cannot accept it through a model tool', async () => {
+  let turn = 0
+  const provider: ModelProvider = { start: () => ({ next: async results => {
+    if (++turn === 1) return { status: 'tools', text: '', calls: [{ id: 'queue', name: 'workflow_create', input: { title: 'Draft update', context: 'Beta only', criteria: ['Mention beta'] } }] }
+    if (turn === 2) {
+      const workflow = JSON.parse(results![0].content)
+      return { status: 'tools', text: '', calls: [{ id: 'accept', name: 'workflow_accept', input: { id: workflow.id } }] }
+    }
+    assert.equal(results?.[0].error, true)
+    return { status: 'complete', text: 'Queued for the worker CLI', calls: [] }
+  } }) }
+  await think('Draft an update', 'cli', provider)
+  const task = store.tasks().find(t => t.title === 'Draft update')!
+  assert.equal(task.status, 'todo')
+  assert.equal(store.workflow(task.workflowId!).state, 'plan')
+})

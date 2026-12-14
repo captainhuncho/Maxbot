@@ -32,9 +32,20 @@ Build work (bugs, code changes, tests, PRs) belongs to Pho, the builder: put it 
 
 Inbox work (triage, reply drafts, invitations) belongs to Ama, the inbox coordinator: put it on the board with owner "ama". Ama drafts only; nothing is sent without ${OWNER}'s yes for that one item.
 
+For drafting from supplied context, workflow_create queues a plan/draft/review workflow. It does not execute workers: tell the owner to use workflow-run in the local CLI. Use workflow_status for evidence. You cannot accept workflows, and ordinary board updates cannot close their tasks.
+
 You reach ${OWNER} by phone: text_owner for routine things, call_owner only for an alert-now item or when asked. On a call, answer in one to three short spoken sentences, no markdown.`
 
 const tools: ToolDefinition[] = [
+  {
+    name: 'workflow_create', description: 'Queue a supplied-context plan, draft and independent review workflow. No browsing, code execution or publishing. The owner runs queued work with the CLI.',
+    parameters: { type: 'object', properties: {
+      title: { type: 'string', minLength: 1, maxLength: 500 }, context: { type: 'string', maxLength: 60000 },
+      criteria: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 2000 } },
+    }, required: ['title', 'context', 'criteria'] },
+  },
+  { name: 'workflow_status', description: 'Read a workflow, artifacts and review. A passing review is not owner acceptance.',
+    parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   {
     name: 'board_list',
     description: 'List tasks on the team board, optionally filtered by owner or status.',
@@ -118,6 +129,8 @@ type In = Record<string, string | undefined>
 async function runTool(name: string, input: In, channel: Channel): Promise<string> {
   const tasks = store.tasks()
   switch (name) {
+    case 'workflow_create': return JSON.stringify(store.createWorkflow(input.title!, input.context!, input.criteria as unknown as string[]))
+    case 'workflow_status': return JSON.stringify(store.workflow(input.id!))
     case 'board_list': {
       const list = tasks.filter(t => (!input.owner || t.owner === input.owner.toLowerCase()) && (!input.status || t.status === input.status))
       return list.length ? list.map(line).join('\n') : 'The board is empty.'
