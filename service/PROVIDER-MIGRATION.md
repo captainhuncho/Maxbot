@@ -1,5 +1,7 @@
 # Provider-independent runtime: phases 1–5
 
+**Continuity requirement:** Maxwell's primary Ted and team originate on Hermes. The implementation below is execution infrastructure, not a completed migration of those agents or their memories, skills and commitments. Preserve the established team through the [Hermes continuity plan](HERMES-CONTINUITY.md).
+
 Implemented in this change:
 
 - `src/core/runtime.ts`: provider-neutral tool dispatch, argument validation, sequential execution, bounded turns, and explicit completion states.
@@ -9,6 +11,10 @@ Implemented in this change:
 - `src/cli.ts`: local owner interface without Claude Code, Hermes, Twilio credentials, a web server or scheduled jobs.
 
 The service preserves its existing capabilities: board operations, GitHub/site reads and contacting the owner. All proposed model calls pass through the same host dispatcher. Unknown tools and invalid arguments are rejected. This is not a migration of the Claude mod's specialist permissions or approval system.
+
+## Portable team context
+
+The identity migration now stages, reviews, activates and exports versioned role, memory, skill and lesson records in local SQLite. Activated per-agent context reaches the coordinator and worker sessions without Hermes. Repository baseline import and an offline restore test are complete; actual Hermes historical state and full skill portability remain pending. See [IDENTITY-MIGRATION.md](IDENTITY-MIGRATION.md).
 
 ## Configure
 

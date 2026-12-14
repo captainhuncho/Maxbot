@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync, statSync } from 'node:fs'
 import { store } from './store.js'
 
 // Local owner interface. Never binds a network port or starts scheduled jobs.
@@ -6,6 +6,34 @@ async function main(args: string[]) {
   const [command, ...rest] = args
   const print = (value: unknown) => console.log(JSON.stringify(value, null, 2))
   switch (command) {
+    case 'identity-seed': {
+      if (rest.length !== 1) throw new Error('Usage: ted identity-seed <Maxbot-repository> (stages only)')
+      const { repositoryIdentity } = await import('./identity/seed.js')
+      return print(store.stageIdentity(repositoryIdentity(rest[0])))
+    }
+    case 'identity-import': {
+      if (rest.length !== 1) throw new Error('Usage: ted identity-import <bundle.json> (stages only)')
+      if (statSync(rest[0]).size > 1000000) throw new Error('Identity bundle exceeds size limit.')
+      return print(store.stageIdentity(JSON.parse(readFileSync(rest[0], 'utf8'))))
+    }
+    case 'identity-preview': {
+      if (rest.length !== 1) throw new Error('Usage: ted identity-preview <package-hash>')
+      return print(store.identityPreview(rest[0]))
+    }
+    case 'identity-show': {
+      if (rest.length !== 1) throw new Error('Usage: ted identity-show <package-hash> (private content)')
+      return print(store.identityPackage(rest[0]))
+    }
+    case 'identity-activate': {
+      if (rest.length !== 1) throw new Error('Usage: ted identity-activate <reviewed-package-hash> (local owner only)')
+      return print(store.activateIdentity(rest[0]))
+    }
+    case 'identity-list': return print(store.identityInventory())
+    case 'identity-export': {
+      if (rest.length !== 1) throw new Error('Usage: ted identity-export <new-private-file.json>')
+      writeFileSync(rest[0], JSON.stringify(store.exportIdentity(), null, 2) + '\n', { mode: 0o600, flag: 'wx' })
+      return print({ exported: true, path: rest[0] })
+    }
     case 'project-register': {
       if (rest.length !== 1) throw new Error('Usage: ted project-register <owner-project.json>')
       const raw = readFileSync(rest[0], 'utf8')
@@ -137,7 +165,7 @@ async function main(args: string[]) {
       console.log(await think(`Work on task #${task.id}: ${task.title}\n${task.note ?? ''}\nReturn the result and evidence. Do not claim owner acceptance.`, 'cli', undefined, task.id))
       return
     }
-    default: console.log('Maxbot: tasks | runs | team | team-brief | team-work | team-worker [max-jobs] | team-notifications | project-register <owner-project.json> | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id> | code-doctor | code-pilot <new-directory> | code-pilot-live <new-directory> | code-create <brief.json> | code-show <id> | code-run <id> | code-accept <id> <artifact-id> | code-export <id> <new.patch>')
+    default: console.log('Maxbot: identity-seed <repo> | identity-import <bundle> | identity-preview <hash> | identity-show <hash> | identity-activate <hash> | identity-list | identity-export <new-file> | tasks | runs | team | team-brief | team-work | team-worker [max-jobs] | team-notifications | project-register <owner-project.json> | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id> | code-doctor | code-pilot <new-directory> | code-pilot-live <new-directory> | code-create <brief.json> | code-show <id> | code-run <id> | code-accept <id> <artifact-id> | code-export <id> <new.patch>')
   }
 }
 

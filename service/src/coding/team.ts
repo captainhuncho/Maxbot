@@ -19,7 +19,7 @@ export async function runCodingJob(store: ReturnType<typeof createStore>, id: st
 You have only submit_handoff. No shell, network, repository, delegation, messaging or owner approval tools.
 Submit one public deliverable, then finish with a short summary. Never include private reasoning or claim actions you did not perform.
 Pho proposes complete replacement contents only for editable files. Popo independently reviews the exact change against every criterion and checks the patch for defensive security concerns. Cite concrete code or test evidence; block if evidence is insufficient. Test success alone is not proof of correctness.`,
-      input: JSON.stringify(input), tools: [{ name: 'submit_handoff', description: 'Submit the scoped code edits or review for host validation.', parameters }],
+      input: JSON.stringify({ ...(input as Record<string, unknown>), agentContext: store.identityContext(role.startsWith('Pho') ? 'pho' : 'popo') }), tools: [{ name: 'submit_handoff', description: 'Submit the scoped code edits or review for host validation.', parameters }],
       checkpoint: step => store.checkpoint(run.id, step),
       execute: async (_name, value) => { if (captured) throw new Error('Only one handoff allowed.'); captured = value as T; return 'Captured; not owner accepted.' },
     })

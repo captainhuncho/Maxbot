@@ -1,5 +1,7 @@
 # Ted as delivery coordinator
 
+**Scope:** this document describes the standalone Maxbot prototype coordinator. Maxwell's established Ted and team live on Hermes; their identities, memory, skills and live task state have not been migrated here. See [Hermes continuity requirements](HERMES-CONTINUITY.md) before treating the prototype as a production replacement.
+
 Ted now has executable coordination tools, not just roster instructions:
 
 - `team_brief`: saved task state, dispatch state, exact artifact IDs, test/review outcomes, blockers and owner decisions.
