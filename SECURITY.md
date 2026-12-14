@@ -108,3 +108,9 @@ Tick each before a release. Record the commit and results in `docs/evidence/`.
 - [ ] Backup exists and restores. Verify: Fred's audit shows a recent dated folder in `~/Backups/maxbot`; restore it into an empty folder and check `cos.json` parses.
 - [ ] Known gaps in section 4 reviewed; any still open are named in the release report.
 - [ ] Production env vars set on the host by the owner and none printed in logs. Verify: owner checks the dashboard (owner-only step).
+
+## Scoped coding workers
+
+The standalone coding path reads only owner-selected regular text blobs from a pinned commit. Pho can submit replacement text for the allowed existing paths; it has no shell or repository tools. Sam runs a fixed owner-selected Node command in Bubblewrap with a clean environment, no network or host-home mount, and read-only source. Popo reviews the exact artifact and test evidence in a separate model session. Tests and reviews cannot themselves accept or publish work. Local owner acceptance requires the current artifact hash and passing host-recorded tests and review. Patch export is a new local file, not a repository mutation.
+
+This Linux sandbox has wall-clock, output and per-process resource limits, but no memory/process-count cgroup or VM boundary. Use it for owner-selected code; hostile multi-tenant jobs require stronger containment. No Docker socket is exposed to test code even if the host account belongs to the Docker group. There is no unsandboxed fallback. Source selection and model-provider configuration are local owner operations; selected source must be checked for embedded secrets. See `service/PROVIDER-MIGRATION.md` for scope, interruption handling and the remaining CLI/runtime integrations.

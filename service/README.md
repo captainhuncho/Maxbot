@@ -34,3 +34,5 @@ Use `npm run ted -- workflow-create <title> <context> <criterion>...`, then `wor
 
 - Gmail and Calendar access (Google OAuth) so briefs include your inbox and schedule.
 - Isolated coding/test workers, shared lessons and approvals, and a provider-independent dashboard.
+
+Scoped coding jobs now support **Pho edits → Sam sandbox checks → Popo review → owner acceptance**, with patch export and no writes to the source repository. See [phase 4](PROVIDER-MIGRATION.md#phase-4-pho--sam--popo--owner) for the owner brief, Linux requirements, supported Node profile and limitations.

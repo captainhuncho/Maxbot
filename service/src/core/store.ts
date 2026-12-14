@@ -1,3 +1,4 @@
+import { codingRepository } from '../coding/store.js'
 import { workflowRepository } from './workflows.js'
 import { chmodSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -74,6 +75,7 @@ export function createStore(dir: string, clock: () => number = Date.now) {
 
   return {
     ...workflowRepository(db, clock),
+    ...codingRepository(db, clock),
     close: () => db.close(),
     tasks: taskRows,
     addTask(input: Omit<Task, 'id' | 'updatedAt'>): Task {

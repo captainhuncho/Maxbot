@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { store } from './store.js'
 
 // Local owner interface. Never binds a network port or starts scheduled jobs.
@@ -5,9 +6,37 @@ async function main(args: string[]) {
   const [command, ...rest] = args
   const print = (value: unknown) => console.log(JSON.stringify(value, null, 2))
   switch (command) {
+    case 'code-create': {
+      if (rest.length !== 1) throw new Error('Usage: ted code-create <owner-brief.json>')
+      const { snapshotBrief } = await import('./coding/artifact.js')
+      const raw = readFileSync(rest[0], 'utf8')
+      if (raw.length > 32000) throw new Error('Coding brief is too large.')
+      return print(store.createCodingJob(snapshotBrief(JSON.parse(raw))))
+    }
+    case 'code-show': {
+      if (rest.length !== 1) throw new Error('Usage: ted code-show <id>')
+      return print(store.codingJob(rest[0]))
+    }
+    case 'code-run': {
+      if (rest.length !== 1) throw new Error('Usage: ted code-run <id>')
+      const { runCodingJob } = await import('./coding/team.js')
+      const { configuredWorker } = await import('./providers/index.js')
+      return print(await runCodingJob(store, rest[0], role => configuredWorker(role)))
+    }
+    case 'code-accept': {
+      if (rest.length !== 2) throw new Error('Usage: ted code-accept <id> <artifact-id>')
+      return print(store.acceptCodingJob(rest[0], rest[1]))
+    }
+    case 'code-export': {
+      if (rest.length !== 2) throw new Error('Usage: ted code-export <id> <new-patch-file>')
+      const job = store.codingJob(rest[0])
+      if (!['awaiting_owner', 'done'].includes(job.state) || !job.artifact) throw new Error('Only tested and reviewed code can be exported.')
+      const { exportPatch } = await import('./coding/export.js')
+      return print(exportPatch(job.artifact, rest[1]))
+    }
     case 'team': {
       const { TEAM } = await import('./core/team.js')
-      return print(TEAM)
+      return print({ ...TEAM, pho: { name: 'Pho', job: 'Propose scoped code edits using code-run.' }, sam: { name: 'Sam', job: 'Run the owner-selected Node check in Bubblewrap; deterministic, no model.' }, popo: { name: 'Popo', job: 'Independently review the exact source changes and test evidence.' } })
     }
     case 'workflow-create': {
       const [title, context, ...criteria] = rest
@@ -58,7 +87,7 @@ async function main(args: string[]) {
       console.log(await think(`Work on task #${task.id}: ${task.title}\n${task.note ?? ''}\nReturn the result and evidence. Do not claim owner acceptance.`, 'cli', undefined, task.id))
       return
     }
-    default: console.log('Maxbot: tasks | runs | team | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id>')
+    default: console.log('Maxbot: tasks | runs | team | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id> | code-create <brief.json> | code-show <id> | code-run <id> | code-accept <id> <artifact-id> | code-export <id> <new.patch>')
   }
 }
 

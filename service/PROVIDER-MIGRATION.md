@@ -1,4 +1,4 @@
-# Provider-independent runtime: phases 1–3
+# Provider-independent runtime: phases 1–4
 
 Implemented in this change:
 
@@ -46,7 +46,7 @@ Task claims are transactional across clients using the same local database. Runs
 
 The existing Claude mod remains unchanged and keeps its own store, UI, lessons and approval hooks. It has not yet been connected to this database. The full team is therefore not yet independent of Claude.
 
-Next: define a host-authenticated task/approval API, adapt the mod to it, migrate lessons and role policies with provenance, and extend the scoped document workers below to isolated coding/test runners. Then add a provider-independent UI. No new network control endpoint or broader worker permissions are introduced by this change.
+Next: define a host-authenticated task/approval API, adapt the mod to it, migrate lessons and role policies with provenance, and extend the scoped coding workers below to broader repository and dependency profiles. Then add a provider-independent UI. No new network control endpoint or broader worker permissions are introduced by this change.
 
 ## Verification
 
@@ -78,4 +78,47 @@ Optional host configuration for each logical role:
 
 Absent overrides inherit the service selection. Switching a role to OpenAI requires its matching model when the service uses Anthropic; it never inherits a Claude model name. A reviewer can use a different provider, but that is not required and is never selected automatically. Handoff text cannot change provider selection, permissions or acceptance criteria.
 
-Remaining work: shared lessons and permission/approval migration from the Claude mod; a remote authenticated worker interface; actual coding/test workers with isolated workspaces; and a dashboard. Current workers only produce and review supplied-context text. No live-provider run or production deployment has been performed by this implementation.
+Remaining work: shared lessons and permission/approval migration from the Claude mod; a remote authenticated worker interface; Codex/Claude Code CLI runners and broader coding profiles; and a dashboard. Document workers only produce and review supplied-context text; the bounded coding path is described below. No live-provider run or production deployment has been performed by this implementation.
+
+
+## Phase 4: Pho → Sam → Popo → owner
+
+A separate coding path now creates a reviewable patch from a pinned Git commit. Pho proposes edits through the same interchangeable API adapters. Sam is a deterministic test runner, not a model reporting that tests passed. Popo uses a fresh model session to review the exact source, edits and captured test evidence. Both a passing test process and a complete passing review are required before owner acceptance. Model review remains an assessment, not a security certification.
+
+This first coding profile supports small, dependency-free Node projects: at most 40 selected UTF-8 files, a 240 KB source context, and changes to existing regular files only. Only explicitly selected committed blobs are read; uncommitted work is not included or changed. Symlinks, submodules, dot paths, common secret paths and binary files are excluded. The owner must ensure the selected source contains no credentials before sending it to the configured provider. Keep test files outside `editable` when they must remain unchanged.
+
+Create an owner-authored JSON brief outside model output:
+
+```json
+{
+  "repo": "/absolute/path/to/project",
+  "title": "Fix addition",
+  "request": "Correct the addition function without changing its public interface.",
+  "criteria": ["Adds two numbers and passes the existing regression check"],
+  "files": ["sum.cjs", "sum.test.cjs"],
+  "editable": ["sum.cjs"],
+  "testArgv": ["node", "sum.test.cjs"]
+}
+```
+
+```sh
+node dist/cli.js code-create /absolute/path/to/brief.json
+node dist/cli.js code-run <job-id>
+node dist/cli.js code-show <job-id>
+node dist/cli.js code-export <job-id> /absolute/path/to/new-change.patch
+node dist/cli.js code-accept <job-id> <artifact-id>
+```
+
+`code-export` writes a new patch file exclusively; it never overwrites a file or applies changes. Export is available for an artifact awaiting owner acceptance or already accepted. The patch is suitable for `git apply -p1` against its recorded base. If the destination repository has moved, create a new job against the new commit and rerun checks/review. Acceptance only records the decision and closes the board task; it does not commit, push, open a PR, merge or deploy. Neither worker can accept work or change the test command, provider selection or file scope.
+
+Set `COS_PHO_PROVIDER` / `COS_PHO_MODEL` and `COS_POPO_PROVIDER` / `COS_POPO_MODEL` to select models separately, or inherit the service defaults. These are OpenAI/Anthropic **API** adapters. Codex and Claude Code subscription/CLI adapters are not implemented by this phase, and neither CLI nor Hermes is required for this coding path.
+
+### Execution boundary and limits
+
+On Linux, Sam requires `/usr/bin/bwrap`, `/usr/bin/prlimit`, working unprivileged user namespaces, `/usr/bin/git` for snapshots/export, and Node 24+. It mounts the selected source read-only, exposes system binaries/libraries and the running Node executable, clears the environment, and isolates network/user/PID namespaces. Host homes, provider credentials, Docker sockets and repository metadata are not mounted. A fresh 64 MB temporary filesystem is writable. No package download or installation occurs. There is no unsandboxed fallback if these facilities are unavailable.
+
+Each check has a 30-second wall-clock deadline, 64 KB combined output cap, and per-process CPU/file-size/descriptor limits. Timeout/output exhaustion kills the sandbox process group; the private host staging directory is then removed. This is not a VM or a memory/process-count cgroup: it is intended for owner-selected project code, not hostile multi-tenant workloads. Projects needing packages, network services, browser tests or stronger resource containment need a separately provisioned profile; they are not silently run on the host.
+
+The artifact hash binds the base commit, selected original files, replacement content, owner criteria and test command. Tests and Popo's review name that hash. State transitions and board/run records use the same SQLite database. Claims exclude concurrent workers, and expired leases block late results. One job permits one bounded attempt (six model turns per specialist); failures and interruptions require inspection and a new job. There is no automatic retry or mid-stage resume. Evidence already saved remains inspectable. No live-provider coding run has been performed during implementation.
+
+The Linux integration test exercises real Bubblewrap execution. On systems without the required namespace support it skips by default; set `MAXBOT_REQUIRE_SANDBOX=1` to require that test and fail on an unavailable sandbox. All model tests use fixtures.
