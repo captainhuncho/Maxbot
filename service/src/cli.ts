@@ -18,6 +18,19 @@ async function main(args: string[]) {
       const { teamBrief } = await import('./coordinator/team.js')
       return print(teamBrief(store))
     }
+    case 'team-notifications': {
+      if (rest.length) throw new Error('Usage: ted team-notifications')
+      return print(store.notifications())
+    }
+    case 'team-worker': {
+      if (rest.length > 1) throw new Error('Usage: ted team-worker [max-jobs]')
+      const { startTeamWorker } = await import('./coordinator/worker.js')
+      const worker = startTeamWorker(store, Number(rest[0] ?? 5))
+      const stop = () => { void worker.stop() }
+      process.once('SIGINT', stop); process.once('SIGTERM', stop)
+      try { await worker.done } finally { process.removeListener('SIGINT', stop); process.removeListener('SIGTERM', stop) }
+      return
+    }
     case 'team-work': {
       if (rest.length) throw new Error('Usage: ted team-work (processes one queued dispatch)')
       const { workTeamOnce } = await import('./coordinator/team.js')
@@ -124,7 +137,7 @@ async function main(args: string[]) {
       console.log(await think(`Work on task #${task.id}: ${task.title}\n${task.note ?? ''}\nReturn the result and evidence. Do not claim owner acceptance.`, 'cli', undefined, task.id))
       return
     }
-    default: console.log('Maxbot: tasks | runs | team | team-brief | team-work | project-register <owner-project.json> | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id> | code-doctor | code-pilot <new-directory> | code-pilot-live <new-directory> | code-create <brief.json> | code-show <id> | code-run <id> | code-accept <id> <artifact-id> | code-export <id> <new.patch>')
+    default: console.log('Maxbot: tasks | runs | team | team-brief | team-work | team-worker [max-jobs] | team-notifications | project-register <owner-project.json> | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id> | code-doctor | code-pilot <new-directory> | code-pilot-live <new-directory> | code-create <brief.json> | code-show <id> | code-run <id> | code-accept <id> <artifact-id> | code-export <id> <new.patch>')
   }
 }
 
