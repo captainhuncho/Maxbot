@@ -363,7 +363,7 @@ test('Ben, Mimi, Paul, Kojo, Lawyer K, Sam and Jessy are hired with their limits
     expect(hired(name)!.disallowedTools).toContain('Bash')
     expect(hired(name)!.disallowedTools).toContain('Agent')
   }
-  for (const name of ['finance', 'marketing', 'support', 'sales']) expect(hired(name)!.disallowedTools).not.toContain('WebFetch')
+  for (const name of ['finance', 'marketing', 'support', 'sales']) expect(hired(name)!.disallowedTools).toContain('WebFetch')
   expect(hired('designer')!.disallowedTools).toContain('Bash')
   expect(hired('tester')!.disallowedTools).not.toContain('Bash')
 })
