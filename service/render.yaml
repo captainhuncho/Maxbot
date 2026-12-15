@@ -11,11 +11,21 @@ services:
       mountPath: /var/data
       sizeGB: 1
     envVars:
+      - key: NODE_VERSION
+        value: 24
+      # Legacy API deployment profile; billing must be explicitly opted into.
+      # Subscription CLIs require a separately provisioned signed-in host.
+      - key: COS_ALLOW_API_BILLING
+        value: "0"
+      - key: COS_PROVIDER
+        value: anthropic
       - key: DATA_DIR
         value: /var/data
       - key: COS_MODEL
         value: claude-opus-5-5
       - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
         sync: false
       - key: TWILIO_ACCOUNT_SID
         sync: false

@@ -5,8 +5,8 @@ Maxbot is Maxwell's AI team (the `mod/` Claude Code plugin) and Ted's always-on 
 ## 1. Security rules
 
 **What is protected**
-- Secrets: Anthropic, Twilio, GitHub keys and the owner's phone number. They exist only as host environment variables (`service/render.yaml` lists them with `sync: false`; `service/.env.example` holds names only).
-- The owner's data: tasks and the text/call log in `cos.json`, the team board, lessons and the action log.
+- Secrets: Anthropic, OpenAI, Twilio, GitHub keys and the owner's phone number. They exist only as host environment variables (`service/render.yaml` lists them with `sync: false`; `service/.env.example` holds names only).
+- The owner's data: tasks, run outputs and the text/call log in `maxbot.sqlite` (imported once from `cos.json`), the team board, lessons and the action log.
 - The projects' repositories: `main` is production and is the owner's alone.
 
 **Who is trusted**
@@ -64,13 +64,17 @@ Tell Maxwell directly, or use GitHub's private vulnerability reporting on `capta
 
 | Data | Where | Protection | Retention |
 |---|---|---|---|
-| Tasks and text/call log | `cos.json` in `DATA_DIR` (`/var/data`, a 1 GB disk on the host per `render.yaml`) | Host disk; written via temp file then rename. | Log keeps the last 200 entries (`store.ts`). Tasks kept until changed. |
+| Tasks, run records and text/call/CLI log | `maxbot.sqlite` in `DATA_DIR` (`/var/data` on the host); legacy `cos.json` preserved after import | Local SQLite transactions and WAL; owner-only database permissions. | Last 200 conversation entries; tasks and runs retained. |
 | Team board, lessons, action log | Claude Code plugin store (`$.store`), on the owner's machine | Owner's machine and account. Log text masked; commands cut to 200 chars. | Action log keeps the last 1000 entries (`LOG_MAX`). |
 | Backups | `~/Backups/maxbot/<dated folder>` on the owner's machine | Owner's disk. Fred audits that they exist and how old they are. | Set by the owner. |
 | Secrets | Host environment variables only | Never in the repo. | Rotated by the owner. |
 
 - Data handling and retention are reviewed by the owner. A backup is only claimed as current with evidence from Fred's audit.
 - Deleting data is the owner's call; the team never deletes.
+
+The standalone CLI is a local owner interface, protected by host access. It exposes no network endpoint. Providers propose tool calls; the core validates names and arguments against the service allowlist before execution. Run leases detect interruption but do not guarantee exactly-once external effects. There is no automatic action replay or cross-provider fallback. Claude mod permissions/lessons remain in that separate runtime; see `service/PROVIDER-MIGRATION.md`.
+
+Document workflows expose only a task-scoped handoff tool to each specialist. The host binds reviews to immutable draft IDs and requires a check for every criterion. Workflow tasks cannot be closed by the normal board tool. Only the local owner CLI exposes acceptance of the current reviewed artifact; acceptance does not publish or execute anything externally. Stage attempts are capped at nine per workflow and six model turns per stage. Provider selection is host configuration. These guarantees do not migrate the Claude mod’s separate policy system.
 
 ## 4. Threat model
 
@@ -104,3 +108,15 @@ Tick each before a release. Record the commit and results in `docs/evidence/`.
 - [ ] Backup exists and restores. Verify: Fred's audit shows a recent dated folder in `~/Backups/maxbot`; restore it into an empty folder and check `cos.json` parses.
 - [ ] Known gaps in section 4 reviewed; any still open are named in the release report.
 - [ ] Production env vars set on the host by the owner and none printed in logs. Verify: owner checks the dashboard (owner-only step).
+
+## Scoped coding workers
+
+The standalone coding path reads only owner-selected regular text blobs from a pinned commit. Pho can submit replacement text for the allowed existing paths; it has no shell or repository tools. Sam runs a fixed owner-selected Node command in Bubblewrap with a clean environment, no network or host-home mount, and read-only source. Popo reviews the exact artifact and test evidence in a separate model session. Tests and reviews cannot themselves accept or publish work. Local owner acceptance requires the current artifact hash and passing host-recorded tests and review. Patch export is a new local file, not a repository mutation.
+
+This Linux sandbox has wall-clock, output and per-process resource limits, but no memory/process-count cgroup or VM boundary. Use it for owner-selected code; hostile multi-tenant jobs require stronger containment. No Docker socket is exposed to test code even if the host account belongs to the Docker group. There is no unsandboxed fallback. Source selection and model-provider configuration are local owner operations; selected source must be checked for embedded secrets. See `service/PROVIDER-MIGRATION.md` for scope, interruption handling and the remaining CLI/runtime integrations.
+
+Subscription workers use official Codex/Claude CLI logins with API credentials excluded from their environment. Codex is constrained to ChatGPT authentication; Claude startup rejects non-subscription authentication. CLI-native action surfaces and project/user customizations are disabled for proposal runs, which operate in empty temporary directories. Only validated host-tool proposals reach the Maxbot dispatcher. No Docker socket or sudo privilege is granted. The account clients themselves retain network and authentication access; they are trusted software, separate from Sam's offline code-execution sandbox. Subscription failures do not fall back to API billing. Legacy API paths now require explicit `COS_ALLOW_API_BILLING=1`.
+
+Ted's coordinator can dispatch only newly queued document workflows or coding jobs matching an owner-registered project scope. Project registration and scope changes are local owner operations, never model tools. Coding scope is rechecked at execution. Dispatches are deduplicated by target, serialized across local clients, heartbeat-leased and never automatically replayed after interruption. The optional service worker is off by default, with a bounded per-process job budget. A completed dispatch does not grant acceptance, publication or deployment authority.
+
+Registered coding jobs additionally require an exact-artifact peer gate before owner acceptance or patch export. Planner, designer, builder, tester and security critiques are adjudicated by a separate Ted session; any unresolved revision request blocks approval. Failed execution/security checks cannot be waived. One rework is permitted and preserves prior evidence; the second unresolved review blocks for owner action. Peer reports are advisory data and cannot change source scope, owner criteria, provider configuration or test commands. The expanded review loop has fixture validation and is not a security certification.
