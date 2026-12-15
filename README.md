@@ -1,5 +1,7 @@
 # Maxbot: Ted and the team
 
+**Bring the team into an existing project:** [Portable Team v1](portable/README.md) includes a starter prompt, provider-neutral roles, working methods and T3/generic host adapters. It requires no separate dashboard. The integrations below remain available independently.
+
 Maxwell's AI team, led by **Ted**, the chief of staff. Maxbot is only the name of this repo: the team goes by its members' names (Ted, Pho, Ama, Fred, Frank, Popo), never "Maxbot".
 
 - **Ted**, chief of staff: [TED.md](TED.md)
