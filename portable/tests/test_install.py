@@ -47,6 +47,17 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(codex['name'], 'maxbot-popo')
         self.assertEqual(codex['sandbox_mode'], 'read-only')
         self.assertIn('You are Popo', codex['developer_instructions'])
+        frank = (self.project / '.claude/agents/maxbot-frank.md').read_text(encoding='utf-8')
+        self.assertNotIn('tools:', frank)
+        self.assertIn("owner's own typed word", frank)
+        self.assertIn('In FloorTest only the main Desk session merges', frank)
+        self.assertIn('hands over to Frank in T3', frank)
+        for path in self.project.rglob('*'):
+            if path.is_file():
+                text = path.read_text(encoding='utf-8')
+                # No credential or private host paths are installed.
+                for marker in ('GH_TOKEN', '~/.config/', 'TOKEN_FILE'):
+                    self.assertNotIn(marker, text, path)
         self.assertTrue((self.project / '.codex/agents/maxbot-lawyer-k.toml').exists())
         manifest = json.loads((self.project / '.maxbot/install.json').read_text(encoding='utf-8'))
         self.assertEqual(manifest['revision'], 'test')
