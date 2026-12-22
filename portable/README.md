@@ -14,7 +14,7 @@ python3 ~/.maxbot/portable/install.py /path/to/project
 It writes:
 
 - `.claude/skills/maxbot-team/` and `.agents/skills/maxbot-team/`: the Ted coordinator skill, with `TEAM.md`, the working agreement, methods and adapters alongside it.
-- `.claude/agents/maxbot-<name>.md` and `.codex/agents/maxbot-<name>.toml`: one subagent per specialist, such as `maxbot-pho`, `maxbot-sam` and `maxbot-popo`. Popo, Jessy, Researcher, Fred and Frank are read-only.
+- `.claude/agents/maxbot-<name>.md` and `.codex/agents/maxbot-<name>.toml`: one subagent per specialist, such as `maxbot-pho`, `maxbot-sam` and `maxbot-popo`. Popo, Jessy, Researcher and Fred are read-only. Frank is the Desk: he merges and ships only where the project's own release rules allow it, on your typed word for that pull request and commit. The package includes no credentials; he uses the host's existing login.
 - `.maxbot/install.json`: the Maxbot revision and the hash of each installed file.
 
 Open the project and start with "Ted, …". Codex loads project agents only after you trust the project. Use `--host claude` or `--host codex` to install for one host, and `--dry-run` to preview the changes.
