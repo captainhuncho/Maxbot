@@ -51,6 +51,10 @@ Public package: roles, methods, contracts, adapter instructions. Private store: 
 
 Load private context only from an explicitly supplied, reviewed export or authorized connector, scoped to the task and role. Preserve provenance and project separation; do not activate staged migrations merely because this package is loaded. No memory is included by default. A prompt cannot synchronize memory across hosts automatically.
 
+## Evaluate working methods
+
+When deciding whether to keep a new method, compare it with a plain task brief on a representative task. Use the same starting revision, model, tools, scope and acceptance criteria. Compare accepted outcomes, material issues caught, rework and time or usage where available. Repeat before generalizing a close result. Keep methods that show a useful improvement, revise or retire steps that add effort without a demonstrated benefit, and preserve required safety and release controls. Store the result, evidence and limits with the team's reusable lessons. [gstack evaluation examples](https://github.com/garrytan/gstack/blob/main/docs/cut-skills.md)
+
 ## Context handoff
 
 Give the next worker: goal, current artifact/revision, relevant sources, completed evidence, open objections, permitted next action, and limits. Save a concise durable handoff only through an available authorized store. If storage is unavailable, return the handoff as an artifact and say it has not been persisted elsewhere.
