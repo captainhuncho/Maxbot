@@ -21,6 +21,12 @@ For FloorTest, preserve its existing Hub/Desk/Build/Backend/Safety/Design/Resear
 
 The host's tighter limits always apply. Budget figures are planning bounds, not a guarantee of unattended execution. Without durable scheduling/worker support, work does not continue after the host stops the run.
 
+## Practices for substantial changes
+
+- **Deliver in verifiable slices.** Ted divides larger work into small changes with observable outcomes and orders them by dependency. Pho implements each slice and Sam checks its acceptance criteria before dependent work builds on it. [Incremental implementation](https://github.com/addyosmani/agent-skills/tree/main/skills/incremental-implementation)
+- **Write the interface contract before changing it.** Pho records the supported inputs, outputs, errors and promises existing callers rely on. Sam verifies compatibility and expected failures. Popo reviews changes to access and sensitive data boundaries. If a caller must change, include the migration in the plan. [API and interface design](https://github.com/addyosmani/agent-skills/tree/main/skills/api-and-interface-design)
+- **Get a fresh review for high-stakes decisions.** When independent review is available, give the reviewer the proposal, criteria and evidence they can inspect directly. Ask which assumption could overturn the decision and what evidence would resolve it. Ted addresses any material objection before making the affected decision. [Doubt-driven development](https://github.com/addyosmani/agent-skills/tree/main/skills/doubt-driven-development)
+
 ## Final report contract
 
 - Outcome and what the owner can inspect or use.
