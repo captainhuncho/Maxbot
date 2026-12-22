@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Run, Task } from '../core/store.js'
 import { verifyArtifact, type CodeArtifact, type Snapshot } from './artifact.js'
 import type { TestEvidence } from './sandbox.js'
+import { submissions, type Submission } from '../core/submissions.js'
 
 export type CodeReview = { artifactId: string; verdict: 'pass' | 'block'; checks: { criterion: number; passed: boolean; evidence: string }[]; security: { passed: boolean; evidence: string } }
 export type CodingJob = {
@@ -12,6 +13,7 @@ export type CodingJob = {
   workers?: Record<string, { provider: string; model: string }>; acceptedAt?: string; updatedAt: string
 }
 export function codingRepository(db: DatabaseSync, clock: () => number) {
+  const receipts = submissions(db)
   db.exec('CREATE TABLE IF NOT EXISTS coding_jobs (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
   const now = () => new Date(clock()).toISOString()
   const get = (id: string): CodingJob => {
@@ -48,12 +50,16 @@ export function codingRepository(db: DatabaseSync, clock: () => number) {
     put(job); board(job, 'waiting'); return job
   }
   return {
-    createCodingJob(snapshot: Snapshot, projectId?: string): CodingJob {
+    createCodingJob(snapshot: Snapshot, projectId?: string, submission?: Submission): CodingJob {
       return tx(() => {
+        const prior = submission && receipts.get(submission, 'coding')
+        if (prior) return get(prior)
         const taskId = String(db.prepare('SELECT id FROM tasks').all().reduce((n, row) => Math.max(n, Number(row.id) || 0), 0) + 1)
         const job: CodingJob = { id: randomUUID(), taskId, projectId, snapshot, ...(projectId ? { teamGate: { state: 'pending' as const }, revision: 0, previous: [] } : {}), state: 'queued', updatedAt: now() }
         const task: Task = { id: taskId, title: snapshot.title, owner: 'pho', workflowId: `code:${job.id}`, status: 'todo', priority: 'normal', updatedAt: now() }
-        db.prepare('INSERT INTO tasks VALUES (?,?)').run(taskId, JSON.stringify(task)); put(job); return job
+        db.prepare('INSERT INTO tasks VALUES (?,?)').run(taskId, JSON.stringify(task)); put(job)
+        if (submission) receipts.put(submission, 'coding', job.id)
+        return job
       })
     },
     codingJob: (id: string) => tx(() => recover(get(id))),

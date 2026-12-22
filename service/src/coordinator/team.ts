@@ -1,3 +1,4 @@
+import { codingContract } from './contract.js'
 import { critiqueCoding } from './critique.js'
 import { snapshotBrief } from '../coding/artifact.js'
 import { checkCodingSandbox } from '../coding/readiness.js'
@@ -69,15 +70,16 @@ export function teamBrief(store: Store) {
     const d = dispatches.find(x => x.kind === (coding ? 'coding' : 'document') && x.targetId === id)
     if (coding) {
       const job = store.codingJob(id)
+      const contract = codingContract(job)
       return { id: task.id, title: task.title, owner: task.owner, kind: 'coding', targetId: id, state: job.state === 'awaiting_owner' && job.teamGate?.state === 'pending' ? 'peer_review' : job.state, dispatch: d?.state,
-        artifactId: job.artifact?.id, teamGate: job.teamGate, revision: job.revision, testsPassed: job.tests?.passed, review: job.review?.verdict, blocker: job.reason ?? (d?.state === 'blocked' ? d.reason : undefined),
-        nextAction: job.state === 'awaiting_owner' && job.teamGate?.state === 'approved' ? 'Owner: inspect exact artifact, then code-accept if satisfied.' : d?.state === 'queued' ? 'Waiting for team worker.' : job.state === 'blocked' || d?.state === 'blocked' ? 'Inspect evidence; do not automatically retry.' : 'Track current stage.' }
+        contract, artifactId: job.artifact?.id, teamGate: job.teamGate, revision: job.revision, testsPassed: job.tests?.passed, review: job.review?.verdict, blocker: job.reason ?? (d?.state === 'blocked' ? d.reason : undefined),
+        nextAction: contract.readyForOwnerAcceptance ? 'Owner: inspect exact artifact, then code-accept if satisfied.' : d?.state === 'queued' ? 'Waiting for team worker.' : job.state === 'blocked' || d?.state === 'blocked' ? 'Inspect evidence; do not automatically retry.' : 'Track current stage.' }
     }
     const w = store.workflow(id)
     return { id: task.id, title: task.title, owner: task.owner, kind: 'document', targetId: id, state: w.state, dispatch: d?.state,
       artifactId: w.draft?.id, review: w.review?.verdict, blocker: w.blockedReason ?? (d?.state === 'blocked' ? d.reason : undefined),
       nextAction: w.state === 'awaiting_owner' ? 'Owner: inspect exact draft, then workflow-accept if satisfied.' : d?.state === 'queued' ? 'Waiting for team worker.' : 'Track stage and inspect any blocker.' }
   })
-  return { tasks, needsOwner: tasks.filter(t => t.state === 'awaiting_owner' && (!('teamGate' in t) || t.teamGate?.state === 'approved')), blocked: tasks.filter(t => t.state === 'blocked' || ('blocker' in t && t.blocker)),
+  return { tasks, needsOwner: tasks.filter(t => t.state === 'awaiting_owner' && (!('contract' in t) || t.contract?.readyForOwnerAcceptance === true)), blocked: tasks.filter(t => t.state === 'blocked' || ('blocker' in t && t.blocker)),
     dispatches, note: 'Evidence is local saved state, not a fresh GitHub or site check. Completed dispatch means delivery, not owner acceptance or shipping.' }
 }

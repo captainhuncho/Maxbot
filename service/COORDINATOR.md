@@ -83,3 +83,9 @@ A coding job with a project registration cannot be accepted or exported until it
 Each peer/adjudicator session has at most three model turns; at most twelve such sessions occur across two rounds, in addition to at most two build/test/security cycles. Execution is sequential to bound resource use. More critique consumes more subscription allowance. There is no claim that agreement proves the globally best idea, factual correctness, or visual design quality: this Node profile does not run a browser or inspect screenshots.
 
 Role models use the existing host override convention: `COS_PLANNER_PROVIDER`, `COS_DESIGNER_PROVIDER`, `COS_PHO_PROVIDER`, `COS_TESTER_PROVIDER`, `COS_POPO_PROVIDER`, `COS_TED_PROVIDER`, and their matching `_MODEL` variables. Omitted values inherit the configured subscription provider. Ted's normal coordinator conversation uses `COS_PROVIDER`; `COS_TED_PROVIDER` selects the separate adjudication session. No automatic cross-provider fallback occurs.
+
+## Goal and acceptance evidence in the brief
+
+Each coding task now includes a `contract`: its saved goal, editable file scope, test command, each acceptance criterion and matching reviewer evidence, and explicit evidence gaps. `readyForOwnerAcceptance` requires passing current-artifact tests, review/security evidence, exactly one passing assessment per criterion, and current-artifact peer approval for registered jobs. The needs-owner queue uses that result.
+
+The contract summarizes existing saved evidence; it does not approve a new goal, execute tests again, guarantee correctness, or authorize release. This change does not add automatic retries, a new worker, scheduling, provider fallback, memory activation or FloorTest release access. Document workflows retain their existing report.

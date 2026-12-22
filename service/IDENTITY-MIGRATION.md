@@ -2,7 +2,11 @@
 
 Maxbot now owns a versioned import format and local SQLite storage for role briefs, per-agent memory, procedural skill documents, skill references and lessons. The coordinator, document workers, coding workers and peer reviewers receive activated context from this store. No Hermes client, home directory or API is needed to read it. Imported context does not change host tools, approval rules or permissions.
 
-## Current migration — 2026-12-14
+## Migration update — 2026-12-17
+
+The reviewed historical summaries and reconciled Ted role have now been activated locally under the owner’s current authorization. See [CONTINUITY.md](CONTINUITY.md) for the scoped context refresh command, validation and remaining host-delivery/coverage gaps. The dated baseline below describes the earlier state, not current activation counts.
+
+## Baseline migration — 2026-12-14
 
 The local service database at `service/data/maxbot.sqlite` contains:
 
