@@ -50,7 +50,10 @@ class InstallTests(unittest.TestCase):
         frank = (self.project / '.claude/agents/maxbot-frank.md').read_text(encoding='utf-8')
         self.assertNotIn('tools:', frank)
         self.assertIn("owner's own typed word", frank)
-        self.assertIn('In FloorTest only the main Desk session merges', frank)
+        self.assertIn("Only the FloorTest Desk session that currently holds the role, as FloorTest's own handoff notes say, merges.", frank)
+        for skill in ('.claude/skills/maxbot-team', '.agents/skills/maxbot-team'):
+            agreement = (self.project / skill / 'WORKING-AGREEMENT.md').read_text(encoding='utf-8')
+            self.assertIn("No other session merges or ships in FloorTest, and no helper or specialist started inside any session does, including inside the Desk's own; they support the Desk.", agreement)
         for path in self.project.rglob('*'):
             if path.is_file():
                 text = path.read_text(encoding='utf-8')
