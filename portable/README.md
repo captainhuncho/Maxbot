@@ -2,6 +2,29 @@
 
 Load the team into an existing project conversation. No dashboard, Hermes service, Claude mod, daemon or API key is required. The host still needs to supply tools and supported model access.
 
+## Install into any project
+
+This installs Ted and the 14 specialists into a project as native skills and subagents for Claude Code, Codex and T3:
+
+```sh
+git clone --depth 1 https://github.com/captainhuncho/Maxbot ~/.maxbot
+python3 ~/.maxbot/portable/install.py /path/to/project
+```
+
+It writes:
+
+- `.claude/skills/maxbot-team/` and `.agents/skills/maxbot-team/`: the Ted coordinator skill, with `TEAM.md`, the working agreement, methods and adapters alongside it.
+- `.claude/agents/maxbot-<name>.md` and `.codex/agents/maxbot-<name>.toml`: one subagent per specialist, such as `maxbot-pho`, `maxbot-sam` and `maxbot-popo`. Popo, Jessy, Researcher, Fred and Frank are read-only.
+- `.maxbot/install.json`: the Maxbot revision and the hash of each installed file.
+
+Open the project and start with "Ted, …". Codex loads project agents only after you trust the project. Use `--host claude` or `--host codex` to install for one host, and `--dry-run` to preview the changes.
+
+To update, run `git -C ~/.maxbot pull` and the same install command. Files you've edited in a project are kept and reported as skipped; `--force` replaces them. Files dropped from the package are removed only if they're unchanged. Commit the installed files with the project if collaborators need the team too.
+
+The installer copies instructions only. It doesn't install tools or services, grant permissions or include private memories.
+
+## Load without installing
+
 For the shortest loading instructions, use [LOAD.md](LOAD.md). For a goal template, use [START.md](START.md). The role roster is [TEAM.md](TEAM.md), with [working rules](WORKING-AGREEMENT.md), [methods](METHODS.md), and adapters for [T3](adapters/t3.md) or [other hosts](adapters/generic.md).
 
 The package is a portable instruction layer, not executable permission enforcement. It does not install tools, start background work or include private team memories. Loading it also does not activate the staged Hermes migration.
