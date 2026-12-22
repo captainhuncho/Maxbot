@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply the one authorized Hermes Ted showcase review-ready transition
+
+[Service]
+Type=oneshot
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/home/maxwell/Maxbot/service/data
+EnvironmentFile=/etc/maxbot-ted-progress-pilot.env
+ExecStart=/bin/bash -o pipefail -c '/usr/bin/setpriv --reuid=ted --regid=ted --init-groups /usr/bin/python3 -I /usr/local/libexec/maxbot-ted-feed/read-showcase-outbox.py | /usr/bin/setpriv --reuid=maxwell --regid=maxwell --init-groups /usr/bin/python3 -I /usr/local/libexec/maxbot-ted-feed/apply-showcase-pilot.py /home/maxwell/Maxbot/service/data/maxbot.sqlite "$${MAXBOT_TASK_VERSION}"'

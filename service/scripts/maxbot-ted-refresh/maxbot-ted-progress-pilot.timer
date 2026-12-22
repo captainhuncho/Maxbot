@@ -1,0 +1,7 @@
+[Unit]
+Description=Check Ted's one-task review-ready outbox
+
+[Timer]
+OnActiveSec=15s
+OnUnitActiveSec=30s
+AccuracySec=5s
