@@ -50,7 +50,7 @@ class InstallTests(unittest.TestCase):
         frank = (self.project / '.claude/agents/maxbot-frank.md').read_text(encoding='utf-8')
         self.assertNotIn('tools:', frank)
         self.assertIn("owner's own typed word", frank)
-        self.assertIn('In FloorTest only the main Desk session merges', frank)
+        self.assertIn("Only the FloorTest Desk session that currently holds the role, as FloorTest's own handoff notes say, merges.", frank)
         for path in self.project.rglob('*'):
             if path.is_file():
                 text = path.read_text(encoding='utf-8')
