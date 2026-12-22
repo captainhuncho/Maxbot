@@ -6,6 +6,40 @@ async function main(args: string[]) {
   const [command, ...rest] = args
   const print = (value: unknown) => console.log(JSON.stringify(value, null, 2))
   switch (command) {
+    case 'sync-read': {
+      if (rest.length < 2 || rest.length > 3) throw new Error('Usage: sync-read <host-id> <agent> [known-revision] (private output)')
+      return print(store.continuityRead(rest[0], rest[1], rest[2]))
+    }
+    case 'sync-ack': {
+      if (rest.length !== 3) throw new Error('Usage: sync-ack <host-id> <agent> <received-revision>')
+      return print(store.continuityAck(rest[0], rest[1], rest[2]))
+    }
+    case 'sync-status': return print(store.continuityStatus())
+    case 'identity-context': {
+      if (rest.length !== 2) throw new Error('Usage: identity-context <agent> <new-private-file.json>')
+      const { identityHandoff } = await import('./identity/context.js')
+      const handoff = identityHandoff(store, rest[0])
+      writeFileSync(rest[1], JSON.stringify(handoff, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
+      return print({ agent: handoff.context.agent, revision: handoff.revision, generatedAt: handoff.generatedAt, records: handoff.context.records.length, omittedRecords: handoff.context.omittedRecords, delivered: false })
+    }
+    case 'learning-import': {
+      if (rest.length !== 1 || statSync(rest[0]).size > 64000) throw new Error('Usage: learning-import <finding.json>, maximum 64KB')
+      return print(store.stageLearning(JSON.parse(readFileSync(rest[0], 'utf8'))))
+    }
+    case 'learning-list': return print(store.learningList())
+    case 'learning-show': {
+      if (rest.length !== 1) throw new Error('Usage: learning-show <hash>')
+      return print(store.learningShow(rest[0]))
+    }
+    case 'learning-review': {
+      if (rest.length !== 3) throw new Error('Usage: learning-review <hash> <approve|reject> <review-evidence> (local owner only)')
+      return print(store.decideLearning(rest[0], rest[1], rest[2]))
+    }
+    case 'learning-export': {
+      if (rest.length !== 2) throw new Error('Usage: learning-export <hash> <new-private-bundle.json>')
+      writeFileSync(rest[1], JSON.stringify(store.learningBundle(rest[0]), null, 2) + '\n', { mode: 0o600, flag: 'wx' })
+      return print({ exported: true, active: false })
+    }
     case 'identity-seed': {
       if (rest.length !== 1) throw new Error('Usage: ted identity-seed <Maxbot-repository> (stages only)')
       const { repositoryIdentity } = await import('./identity/seed.js')
@@ -165,7 +199,7 @@ async function main(args: string[]) {
       console.log(await think(`Work on task #${task.id}: ${task.title}\n${task.note ?? ''}\nReturn the result and evidence. Do not claim owner acceptance.`, 'cli', undefined, task.id))
       return
     }
-    default: console.log('Maxbot: identity-seed <repo> | identity-import <bundle> | identity-preview <hash> | identity-show <hash> | identity-activate <hash> | identity-list | identity-export <new-file> | tasks | runs | team | team-brief | team-work | team-worker [max-jobs] | team-notifications | project-register <owner-project.json> | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id> | code-doctor | code-pilot <new-directory> | code-pilot-live <new-directory> | code-create <brief.json> | code-show <id> | code-run <id> | code-accept <id> <artifact-id> | code-export <id> <new.patch>')
+    default: console.log('Maxbot: sync-read <host> <agent> [known-revision] | sync-ack <host> <agent> <revision> | sync-status | identity-context <agent> <new-private-file> | learning-import <file> | learning-list | learning-show <hash> | learning-review <hash> <approve|reject> <evidence> | learning-export <hash> <new-file> | identity-seed <repo> | identity-import <bundle> | identity-preview <hash> | identity-show <hash> | identity-activate <hash> | identity-list | identity-export <new-file> | tasks | runs | team | team-brief | team-work | team-worker [max-jobs] | team-notifications | project-register <owner-project.json> | task-add <title> | task-run <id> | ask <request> | workflow-create <title> <context> <criterion>... | workflow-show <id> | workflow-run <id> | workflow-retry <id> | workflow-accept <id> <artifact-id> | code-doctor | code-pilot <new-directory> | code-pilot-live <new-directory> | code-create <brief.json> | code-show <id> | code-run <id> | code-accept <id> <artifact-id> | code-export <id> <new.patch>')
   }
 }
 

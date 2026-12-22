@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Maxbot — Your team workspace</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to workspace</a>
+  <button class="scrim" id="scrim" aria-label="Close workspace panel" hidden></button>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Your goals">
+      <div class="workspace-brand"><a class="brand-mark" href="/" aria-label="Maxbot home">m<span></span></a><div><strong>Maxbot</strong><span>Your team workspace</span></div><button class="icon-button mobile-close" id="close-sidebar" type="button" aria-label="Close sidebar">×</button></div>
+      <button class="new-goal" id="new-goal" type="button"><span class="plus">+</span> New goal <span class="shortcut" aria-hidden="true">↗</span></button>
+      <label class="search" for="task-search"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span class="sr-only">Search your goals</span><input type="search" id="task-search" placeholder="Search goals"></label>
+      <nav id="thread-list" aria-label="Saved work" aria-busy="true"><p class="sidebar-empty">Loading your work…</p></nav>
+      <div class="sidebar-footer"><div class="worker-status"><span class="status-dot" id="worker-dot"></span><div><strong id="worker-title">Connecting to team</strong><span id="worker-description">Reading saved progress</span></div><button id="resume-worker" class="text-button" type="button" hidden>Resume</button></div><div class="owner"><span class="owner-avatar">M</span><div><strong>Maxwell</strong><span>Owner</span></div><span class="connection" id="connection-text">Connecting</span></div></div>
+    </aside>
+    <main class="main" id="main">
+      <header class="thread-header"><button class="icon-button menu-toggle" id="open-sidebar" type="button" aria-label="Open goals sidebar" aria-controls="sidebar">☰</button><div class="thread-heading"><span class="header-kicker">WORKSPACE</span><h1 id="thread-title">New goal</h1></div><span id="thread-status" class="header-status"></span><button class="icon-button activity-toggle" id="open-activity" type="button" aria-label="Open team activity" aria-controls="activity"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button></header>
+      <div class="connection-alert" id="page-error" role="alert" hidden></div>
+      <div class="conversation" id="conversation">
+        <section class="welcome" id="welcome" aria-labelledby="welcome-title"><div class="welcome-symbol" aria-hidden="true"><span>m</span><i></i></div><p class="eyebrow">ONE GOAL. A TEAM BEHIND IT.</p><h2 id="welcome-title">What are we building?</h2><p class="welcome-copy">Give your team an outcome worth working toward.<br>They'll plan, create, and review it together.</p><div class="suggestions"><button type="button" data-prompt="Plan a practical daily workflow for my AI team. Show how a goal moves from intake to a finished result, when I need to step in, and how we avoid unnecessary approvals."><span aria-hidden="true">↗</span><strong>Plan a better workflow</strong><small>Turn a goal into a clear way forward</small></button><button type="button" data-prompt="Help me turn the following idea into a clear project brief. Identify the audience, deliverable, constraints, success criteria, and unanswered questions. Here is my idea: "><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="m12 3 9 9-9 9-9-9z"/></svg><strong>Shape an idea</strong><small>Find the scope and define done</small></button><button type="button" data-prompt="Review the following plan. Challenge assumptions, identify practical risks, and propose a stronger version. Separate evidence from open questions. Here is my plan: "><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg><strong>Challenge a plan</strong><small>Find the gaps before building</small></button></div></section>
+        <section class="messages" id="messages" aria-label="Saved work and deliverables" hidden></section>
+      </div>
+      <div class="composer-area" id="composer-area">
+        <form id="goal-form" class="composer">
+          <label class="sr-only" for="goal-context">Describe your goal and provide the context the team needs</label><textarea id="goal-context" name="goal" required maxlength="10000" rows="3" placeholder="Describe your goal. Give the team the context to get there…"></textarea>
+          <details class="goal-options" id="goal-options"><summary>Success criteria &amp; details <span>Optional</span></summary><div class="option-fields"><label for="goal-title">Goal title <span>Optional</span></label><input id="goal-title" name="title" maxlength="160" placeholder="Taken from your first line if left blank"><label for="goal-criteria">What does done look like?</label><textarea id="goal-criteria" name="criteria" maxlength="8000" rows="3" placeholder="One criterion per line, up to 10"></textarea><p class="field-hint">Default criteria: deliver the requested outcome using supplied context; flag missing evidence; provide a clear, usable result.</p></div></details>
+          <div class="composer-toolbar"><label class="work-type" for="goal-project"><span class="sr-only">Work type</span><select id="goal-project" name="projectId"><option value="">Write &amp; plan</option></select></label><span class="composer-hint" id="project-help">Supplied context · no live web research</span><button class="send-button" id="submit-goal" type="submit" aria-label="Send goal to the team"><span>Start goal</span><span aria-hidden="true">↑</span></button></div>
+        </form>
+        <div class="form-status" id="form-status" role="status" aria-live="polite"></div>
+        <p class="composer-footnote">The team works. You decide what ships.</p>
+      </div>
+      <div class="thread-actions" id="thread-actions" hidden><p>Saved work, backed by evidence. Acceptance and release remain your decisions.</p><button class="button" id="start-another" type="button">+ Start a new goal</button></div>
+    </main>
+    <aside class="activity" id="activity" aria-labelledby="activity-title"><div class="activity-header"><div><span class="header-kicker">LIVE WORKSPACE</span><h2 id="activity-title">Team activity</h2></div><button class="icon-button mobile-close" id="close-activity" type="button" aria-label="Close team activity">×</button></div><div id="activity-content" class="activity-content"><div class="activity-welcome"><div class="activity-orbit"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg></div><h3>Ready for a goal</h3><p>The team's actual stages, reviews and evidence will appear here as work progresses.</p></div><div class="loop-guide"><span class="mini-label">THE WORKFLOW</span><div><i></i><span>Plan the approach</span></div><div><i></i><span>Create the deliverable</span></div><div><i></i><span>Challenge &amp; review</span></div><div><i></i><span>Bring it back to you</span></div></div></div><div class="activity-footer"><span class="status-dot"></span><span id="updated-at">Waiting for the first update</span><button id="refresh" class="icon-button" aria-label="Refresh saved work" type="button"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button></div></aside>
+  </div>
+</body>
+</html>

@@ -1,0 +1,3 @@
+name: maxbot-ted-refresh
+version: 0.1.0
+description: Read Ted's bounded Maxbot task-status snapshot before each turn.

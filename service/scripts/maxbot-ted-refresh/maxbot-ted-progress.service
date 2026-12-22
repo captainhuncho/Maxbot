@@ -1,0 +1,9 @@
+[Unit]
+Description=Apply Ted progress events to their Maxbot tasks
+
+[Service]
+Type=oneshot
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/home/maxwell/Maxbot/service/data /srv/ted/.hermes/profiles/ted/plugins/maxbot-ted-refresh
+ExecStart=/bin/bash -e -o pipefail -c '/usr/bin/setpriv --reuid=ted --regid=ted --init-groups /usr/bin/python3 -I /usr/local/libexec/maxbot-ted-feed/progress-outbox.py read | /usr/bin/setpriv --reuid=maxwell --regid=maxwell --init-groups /usr/bin/python3 -I /usr/local/libexec/maxbot-ted-feed/apply-progress.py /home/maxwell/Maxbot/service/data/maxbot.sqlite; /usr/bin/setpriv --reuid=ted --regid=ted --init-groups /usr/bin/python3 -I /usr/local/libexec/maxbot-ted-feed/progress-outbox.py clear'

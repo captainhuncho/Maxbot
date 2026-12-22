@@ -1,0 +1,10 @@
+[Unit]
+Description=Process Maxbot progress reported by Hermes Ted
+
+[Timer]
+OnActiveSec=15s
+OnUnitActiveSec=15s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

@@ -1,4 +1,6 @@
+import { learningRepository } from '../learning/store.js'
 import { identityRepository } from '../identity/store.js'
+import { continuityRepository } from '../identity/continuity.js'
 import { coordinatorRepository } from '../coordinator/store.js'
 import { codingRepository } from '../coding/store.js'
 import { workflowRepository } from './workflows.js'
@@ -77,6 +79,8 @@ export function createStore(dir: string, clock: () => number = Date.now) {
 
   return {
     ...identityRepository(db, clock),
+    ...continuityRepository(db, clock),
+    ...learningRepository(db, clock),
     ...workflowRepository(db, clock),
     ...codingRepository(db, clock),
     ...coordinatorRepository(db, clock),

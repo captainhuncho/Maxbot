@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Run, Task } from './store.js'
+import { submissions, type Submission } from './submissions.js'
 
 export type Stage = 'plan' | 'draft' | 'review'
 export type WorkflowState = Stage | 'awaiting_owner' | 'blocked' | 'done'
@@ -18,6 +19,7 @@ export const stageRoles = { plan: 'planner', draft: 'writer', review: 'reviewer'
 
 /** Transitions, run claims, artifacts and board status commit together. */
 export function workflowRepository(db: DatabaseSync, clock: () => number) {
+  const receipts = submissions(db)
   db.exec('CREATE TABLE IF NOT EXISTS workflows (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
   const now = () => new Date(clock()).toISOString()
   const get = (id: string): Workflow => {
@@ -61,15 +63,18 @@ export function workflowRepository(db: DatabaseSync, clock: () => number) {
     return r
   }
   return {
-    createWorkflow(title: string, context: string, criteria: string[]): Workflow {
+    createWorkflow(title: string, context: string, criteria: string[], submission?: Submission): Workflow {
       if (!title.trim() || title.length > 500 || context.length > 60000 || !criteria.length || criteria.length > 20
         || criteria.some(c => !c.trim() || c.length > 2000)) throw new Error('Provide a title, bounded context, and 1–20 acceptance criteria.')
       return tx(() => {
+        const prior = submission && receipts.get(submission, 'document')
+        if (prior) return get(prior)
         const ids = db.prepare('SELECT id FROM tasks').all()
         const taskId = String(ids.reduce((max, row) => Math.max(max, Number(row.id) || 0), 0) + 1)
         const w: Workflow = { id: randomUUID(), taskId, title, context, criteria, state: 'plan', attempts: 0, revision: 0, history: [], createdAt: now(), updatedAt: now() }
         const task: Task = { id: taskId, title, owner: 'team', workflowId: w.id, status: 'todo', priority: 'normal', updatedAt: now() }
         db.prepare('INSERT INTO tasks VALUES (?,?)').run(taskId, JSON.stringify(task)); put(w)
+        if (submission) receipts.put(submission, 'document', w.id)
         return w
       })
     },

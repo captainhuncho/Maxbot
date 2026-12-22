@@ -1,0 +1,9 @@
+[Unit]
+Description=Publish a scoped Maxbot task-status snapshot for Hermes Ted
+
+[Service]
+Type=oneshot
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/ted/.hermes/profiles/ted/plugins/maxbot-ted-refresh
+ExecStart=/bin/bash -o pipefail -c '/usr/bin/setpriv --reuid=maxwell --regid=maxwell --init-groups /usr/bin/python3 -I /usr/local/libexec/maxbot-ted-feed/publish.py /home/maxwell/Maxbot/service/data/maxbot.sqlite | /usr/bin/setpriv --reuid=ted --regid=ted --init-groups /usr/bin/python3 -I /usr/local/libexec/maxbot-ted-feed/receive.py'
