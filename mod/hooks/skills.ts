@@ -11,7 +11,8 @@
 //
 // Shortlists come from the scan of installed skills on 2026-11-13, refreshed on 2026-12-23
 // against the Mac account (every earlier name still installed; additions only). Keep them
-// in step with the "Skills" section of each brief.
+// in step with the "Skills" section of each brief; service/test/skilldrift.test.ts fails
+// when they disagree.
 // ---------------------------------------------------------------------------
 
 export const SKILLS: Record<string, string[]> = {
