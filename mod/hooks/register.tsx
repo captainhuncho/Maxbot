@@ -3,6 +3,7 @@ import type { Register } from 'claude-code'
 
 import type { LogEntry, Task, TaskStatus } from '../types'
 import { claimOwnerTyped, lessonsFor, lessonsStart, registerLessons } from './lessons'
+import { registerRestore } from './restore'
 import { equip } from './skills'
 import { registerTeam, teamSpawn, teamStart } from './team'
 
@@ -1427,4 +1428,5 @@ export const register: Register = on => {
   // The My team and Scheduled jobs panes (hooks/team.tsx).
   registerTeam(on)
   registerLessons(on, TEAM.map(t => t.name), mask)
+  registerRestore(on)
 }
