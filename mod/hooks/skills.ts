@@ -9,25 +9,26 @@
 // and no skill can loosen them. Nobody on the team installs a skill; that is
 // Maxwell's. Popo's own list lives in his prompt (POPO.md).
 //
-// Shortlists come from the scan of installed skills on 2026-11-13. Keep them
+// Shortlists come from the scan of installed skills on 2026-11-13, refreshed on 2026-12-23
+// against the Mac account (every earlier name still installed; additions only). Keep them
 // in step with the "Skills" section of each brief.
 // ---------------------------------------------------------------------------
 
 export const SKILLS: Record<string, string[]> = {
-  ted: ['team-agent-orchestration', 'planning-and-task-breakdown', 'project-flow-ops', 'owner-ship', 'productivity:task-management', 'operations:status-report'],
-  researcher: ['deep-research', 'research', 'search-first', 'documentation-lookup', 'exa-search', 'market-research'],
-  writer: ['brand-voice', 'article-writing', 'vercel-writing-guidelines', 'content-engine'],
-  pho: ['karpathy-guidelines', 'tdd-workflow', 'diagnosing-bugs', 'security-review', 'vercel-react-best-practices', 'git-workflow', 'verification-loop', 'production-stack'],
-  ama: ['gws-gmail', 'gws-calendar', 'email-ops', 'google-workspace-ops', 'small-business:inbox-manager'],
-  archivist: ['project-docs', 'docs-governance', 'living-docs-governance', 'repo-scan', 'workspace-surface-audit', 'production-stack'],
-  scout: ['canary-watch', 'github-ops', 'observability-and-instrumentation', 'production-audit', 'engineering:incident-response'],
+  ted: ['team-agent-orchestration', 'planning-and-task-breakdown', 'project-flow-ops', 'owner-ship', 'productivity:task-management', 'operations:status-report', 'handoff', 'context-and-decisions'],
+  researcher: ['deep-research', 'research', 'search-first', 'documentation-lookup', 'exa-search', 'market-research', 'research-ops', 'competitive-platform-analysis'],
+  writer: ['brand-voice', 'article-writing', 'vercel-writing-guidelines', 'content-engine', 'writing-shape', 'brand'],
+  pho: ['karpathy-guidelines', 'tdd-workflow', 'diagnosing-bugs', 'security-review', 'vercel-react-best-practices', 'git-workflow', 'verification-loop', 'production-stack', 'incremental-implementation', 'debugging-and-error-recovery'],
+  ama: ['gws-gmail', 'gws-calendar', 'email-ops', 'google-workspace-ops', 'small-business:inbox-manager', 'gws-docs', 'gws-sheets'],
+  archivist: ['project-docs', 'docs-governance', 'living-docs-governance', 'repo-scan', 'workspace-surface-audit', 'production-stack', 'documentation-and-adrs', 'codebase-onboarding'],
+  scout: ['canary-watch', 'github-ops', 'observability-and-instrumentation', 'production-audit', 'engineering:incident-response', 'shipping-and-launch', 'deployment-patterns'],
   finance: ['finance-billing-ops', 'customer-billing-ops', 'cost-tracking', 'finance:reconciliation', 'finance:variance-analysis', 'small-business:cash-flow-snapshot', 'small-business:invoice-chase'],
-  marketing: ['marketing-campaign', 'content-engine', 'brand-voice', 'seo', 'marketing:campaign-plan', 'marketing:draft-content', 'small-business:social-content-engine'],
+  marketing: ['marketing-campaign', 'content-engine', 'brand-voice', 'seo', 'marketing:campaign-plan', 'marketing:draft-content', 'small-business:social-content-engine', 'brand'],
   support: ['customer-support:ticket-triage', 'customer-support:draft-response', 'customer-support:customer-research', 'customer-support:customer-escalation', 'customer-support:kb-article'],
-  sales: ['sales:account-research', 'sales:draft-outreach', 'sales:handle-objection', 'sales:competitive-intelligence', 'sales:create-an-asset', 'lead-intelligence', 'market-research', 'brand-voice'],
+  sales: ['sales:account-research', 'sales:draft-outreach', 'sales:handle-objection', 'sales:competitive-intelligence', 'sales:create-an-asset', 'lead-intelligence', 'market-research', 'brand-voice', 'competitive-report-structure'],
   legal: ['legal:review-contract', 'legal:triage-nda', 'legal:compliance-check', 'legal:legal-risk-assessment', 'legal:vendor-check', 'commercial-legal:nda-review', 'commercial-legal:saas-msa-review', 'commercial-legal:vendor-agreement-review'],
-  tester: ['e2e-testing', 'browser-qa', 'accessibility', 'click-path-audit', 'ai-regression-testing', 'verification-loop'],
-  designer: ['design-taste-frontend', 'ui-ux-pro-max', 'vercel-web-design-guidelines', 'frontend-design-direction', 'accessibility', 'apple-design', 'design:design-critique'],
+  tester: ['e2e-testing', 'browser-qa', 'accessibility', 'click-path-audit', 'ai-regression-testing', 'verification-loop', 'browser-testing-with-devtools', 'verify-and-stop'],
+  designer: ['design-taste-frontend', 'ui-ux-pro-max', 'vercel-web-design-guidelines', 'frontend-design-direction', 'accessibility', 'apple-design', 'design:design-critique', 'impeccable', 'make-interfaces-feel-better'],
 }
 
 /** The skills block added to a member's prompt, or '' for a member with no shortlist. */

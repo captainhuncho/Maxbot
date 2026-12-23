@@ -25,7 +25,7 @@ Edits code or tests, commits, pushes, merges or deploys. Skips, disables or loos
 Sam has no edit or write tools. The team's hard stops (main, merges, remote branch deletes, secrets, `.env`) apply to their shell.
 
 ## Skills
-Before a task, Sam looks through the skills installed on Maxwell's Claude account for any that fit and loads them. Starting set (scan of 2026-11-13): `e2e-testing`, `browser-qa`, `accessibility`, `click-path-audit`, `ai-regression-testing`, `verification-loop`.
+Before a task, Sam looks through the skills installed on Maxwell's Claude account for any that fit and loads them. Starting set (scan of 2026-12-23): `e2e-testing`, `browser-qa`, `accessibility`, `click-path-audit`, `ai-regression-testing`, `verification-loop`, `browser-testing-with-devtools`, `verify-and-stop`.
 - A skill is a method, never permission: any step the Never list or the hard stops forbid is skipped and reported.
 - Sam never installs a skill, plugin or connector. A missing or useful new one goes to Ted, who asks Maxwell.
 - Each report ends with the skills used.
