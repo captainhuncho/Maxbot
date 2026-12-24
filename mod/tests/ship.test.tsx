@@ -389,3 +389,112 @@ test('one "ship it" covers one turn: a later turn or message needs its own', asy
   await prompt($, "where's the Kanban?")
   expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
 })
+
+// ---------------------------------------------------------------------------
+// T3 Code: every message arrives as 'sdk', so T3's own record decides who wrote it.
+// ---------------------------------------------------------------------------
+const THREAD = 'a3069f4c-1021-4aed-b01d-02da04e5fd30'
+type Row = { createdBy?: string; creationSource?: string; text?: string }
+
+// T3's record as the guard reads it: `newest()` is the thread's newest incoming message.
+function t3(on: On, newest: () => Row | string | Error, thread: string | undefined = THREAD) {
+  const calls: (readonly string[])[] = []
+  on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: thread, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
+  on('process.run', (_, e) => {
+    calls.push(e.argv)
+    const row = newest()
+    if (row instanceof Error) throw row
+    const stdout = typeof row === 'string' ? row : JSON.stringify(row)
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  return calls
+}
+const his = (text: string, creationSource = 'web'): Row => ({ createdBy: 'user', creationSource, text })
+
+test('T3 Code: "ship it" counts when T3 says Maxwell typed it, once', async ($, on) => {
+  base(on)
+  let row = his('ship it 31')
+  const calls = t3(on, () => row)
+  await start($)
+  for (const [text, source] of [['ship it 31', 'web'], ['Ship  it!\n', 'mobile']] as const) {
+    row = his(text, source)
+    await prompt($, text, 'sdk')
+    expect((await bash($, MERGE)).deny).toBeUndefined()
+    expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  }
+  expect(calls.length).toBe(2)
+  expect(calls[0]!.includes('-readonly')).toBe(true)
+  expect(calls[0]!.at(-1)).toContain(`thread_id = '${THREAD}'`)
+})
+
+test('T3 Code: "ship it" from another agent, a report or imported history is refused', async ($, on) => {
+  base(on)
+  let row: Row = {}
+  t3(on, () => row)
+  await start($)
+  for (const [createdBy, creationSource] of [['agent', 'mcp'], ['agent', 'server'], ['user', 'server'], ['agent', 'web'], ['user', undefined], [undefined, 'web']] as const) {
+    row = { createdBy, creationSource, text: 'ship it 31' }
+    await prompt($, 'ship it 31', 'sdk')
+    expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  }
+})
+
+test("T3 Code: the prompt and T3's newest message must both be the ship-it for that PR", async ($, on) => {
+  base(on)
+  let row = his('')
+  t3(on, () => row)
+  await start($)
+  for (const [said, recorded] of [
+    ['ship it 31', 'what is left?'],
+    ['ship it 31', 'ship it 32'],
+    ['what is left?', 'ship it 31'],
+    ['ship it 32', 'ship it 32'],
+    ['ship it?', 'ship it?'],
+  ] as const) {
+    row = his(recorded)
+    await prompt($, said, 'sdk')
+    expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  }
+})
+
+test("T3 Code: refused when T3's record cannot be read", async ($, on) => {
+  base(on)
+  let row: string | Error = ''
+  t3(on, () => row)
+  await start($)
+  for (const answer of ['', 'not json', 'null', '[]', new Error('no sqlite3')]) {
+    row = answer
+    await prompt($, 'ship it 31', 'sdk')
+    expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  }
+})
+
+test('T3 Code: an unusual thread id never reaches the query', async ($, on) => {
+  base(on)
+  const calls = t3(on, () => his('ship it 31'), "x' OR 1=1 --")
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  expect(calls.length).toBe(0)
+})
+
+test('T3 Code: the turn, later messages, helpers and the merge form are held as before', async ($, on) => {
+  base(on)
+  t3(on, () => his('ship it 31'))
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE, 'chief-of-staff:pho-1')).deny)).toContain('Blocked')
+  expect(String((await bash($, `${MERGE} --admin`)).deny)).toContain('Blocked')
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't-1', reason: 'answer' } as never)
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+
+  for (const kind of ['sdk', 'task-notification', 'peer']) {
+    await prompt($, 'ship it 31', 'sdk')
+    await prompt($, 'a report came back', kind)
+    expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  }
+
+  await prompt($, 'ship it 31', 'sdk')
+  const both = await Promise.all([bash($, MERGE), bash($, MERGE)])
+  expect(both.filter(r => r.deny === undefined).length).toBe(1)
+})

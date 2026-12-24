@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
 import type { Lesson } from '../types'
+import { isTypedInT3 } from './t3'
 
 // ---------------------------------------------------------------------------
 // Lessons: how the team gets better between runs. When Maxwell corrects how an
@@ -54,6 +55,9 @@ const ownerSaid = atom({ plugin: 'chief-of-staff', key: 'ownerSaid' } as const, 
 const ownerTurn = atom({ plugin: 'chief-of-staff', key: 'ownerTurn' } as const, false)
 // The latest message Maxwell typed, kept even when empty, so an older message never stands in for it.
 const ownerTyped = atom({ plugin: 'chief-of-staff', key: 'ownerTyped' } as const, '')
+// The latest message from a program that runs Claude (T3 Code). Not known to be Maxwell's: it
+// counts only for a "ship it", and only once T3's own record says he typed it (t3.ts).
+const hostTyped = atom({ plugin: 'chief-of-staff', key: 'hostTyped' } as const, '')
 
 function memberKey(who: string | undefined): string {
   const key = (who ?? '').trim().toLowerCase().replace(/\s+/g, ' ').replace(PREFIX, '')
@@ -83,21 +87,27 @@ export async function lessonsFor($: EngineInterface, who: string | undefined): P
  * `accept` sees it (spacing flattened, lower-cased) and, if it says yes, the
  * words are used up in the same update, so two calls cannot both claim them.
  * Nothing is accepted when the turn did not begin with him typing (a schedule,
- * a notification, another session, a plugin).
+ * a notification, another session, a plugin). A message from T3 Code is used up
+ * the same way, then accepted only if T3's record shows he typed it.
  */
 export async function claimOwnerTyped($: EngineInterface, accept: (typed: string) => boolean): Promise<boolean> {
-  if (!(await read($, ownerTurn))) return false
   let isClaimed = false
-  await update($, ownerTyped, typed => {
+  const claim = (typed: string) => {
     isClaimed = accept(typed.toLowerCase().trim())
     return isClaimed ? '' : typed
-  })
-  return isClaimed
+  }
+  if (await read($, ownerTurn)) {
+    await update($, ownerTyped, claim)
+    return isClaimed
+  }
+  await update($, hostTyped, claim)
+  return isClaimed && isTypedInT3($, text => accept(flat(text).toLowerCase()))
 }
 
 /** Forget what Maxwell typed, so the same words cannot be acted on twice. */
 export async function useUpOwnerTyped($: EngineInterface): Promise<void> {
   await update($, ownerTyped, () => '')
+  await update($, hostTyped, () => '')
 }
 
 /** Maxwell's Approve or Reject on a pending proposal, from the My team pane. */
@@ -155,6 +165,7 @@ export function registerLessons(on: On, members: string[], mask: (text: string) 
   // session or a plugin starts a turn that cannot propose a lesson.
   on('prompt.submit', async ($, e, next) => {
     const kind = e.origin?.kind
+    await update($, hostTyped, () => (kind === 'sdk' ? flat(e.text).slice(0, MAX_SAID_CHARS) : ''))
     if (kind === 'composer' || kind === 'bridge') {
       const text = mask(flat(e.text)).slice(0, MAX_SAID_CHARS)
       if (text) await update($, ownerSaid, list => [...list, text].slice(-MAX_SAID))
