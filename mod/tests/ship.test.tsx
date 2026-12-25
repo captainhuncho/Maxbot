@@ -882,3 +882,70 @@ test('T3 Code: when the record cannot say which message is in hand, it refuses a
   expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
   expect(said.some(t => t.includes('which message is in hand'))).toBe(true)
 })
+
+test('current behaviour: a pre-session row at the line itself is let through by name', async ($, on) => {
+  base(on)
+  // The line is max(created_at) of the thread's user rows, so the newest row T3 already held
+  // ties with it exactly, and `isInHand` compares with '<': a tie is not "older". Yesterday's
+  // unspent "ship it 31" is that row, yesterday's run is still the newest and names it, and a
+  // fresh session has read nothing — so it proves, and this session merges on words typed in
+  // an earlier one. Pinned here as it stands; the fix needs a fact only T3's own write order
+  // can settle (see the pull request).
+  const answer = { exitCode: 0, stdout: `m-0|${AT_LINE}|${JSON.stringify(his('ship it 31'))}` }
+  t3Reads(on, () => answer, AT_LINE, 'm-0')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+})
+
+test('T3 Code: the row in hand stays spent after the read ids have turned over', async ($, on) => {
+  base(on)
+  // The row the run row names sits at the line, so being read is the only thing that refuses
+  // it a second time — and the read ids are capped. Here 200 later rows of the same creation
+  // time (so the line never moves and they are refused by name) push its id out of that list;
+  // its id is kept outside the cap, so the row it names still cannot prove twice.
+  let id = 'm-2'
+  t3Reads(on, () => ({ exitCode: 0, stdout: `${id}|${AT_LINE}|${JSON.stringify(his('ship it 31'))}` }), AT_LINE, 'm-2')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't-1', reason: 'answer' } as never)
+  for (let n = 0; n < 200; n++) {
+    id = `m-${100 + n}`
+    await prompt($, 'ship it 31', 'sdk')
+  }
+  id = 'm-2'
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: a dead read and a record that cannot name the message in hand are both said', async ($, on) => {
+  const said: string[] = []
+  base(on, said)
+  // Two different dead ends, one after the other. Each has to be said: after the first, a
+  // second kind of silence would look exactly like a guard that is working.
+  let answer: Error | { exitCode: number; stdout: string } = { exitCode: 0, stdout: AT_LINE }
+  let trigger = ''
+  on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
+  on('process.run', (_, e) => {
+    if (IS_BOUND(e.argv)) {
+      return { value: { exitCode: 0, stdout: AT_LINE, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    if (IS_TRIGGER(e.argv)) {
+      return { value: { exitCode: 0, stdout: trigger, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    if (answer instanceof Error) throw answer
+    return { value: { ...answer, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  await start($)
+  // First the row read itself fails: T3 shut down mid-session.
+  answer = { exitCode: 1, stdout: '' }
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  // Then it reads again, and the run row is the half that cannot be read.
+  answer = { exitCode: 0, stdout: `m-2|${AT_LINE}|${JSON.stringify(his('ship it 31'))}` }
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  expect(said.some(t => t.includes(DEAD))).toBe(true)
+  expect(said.some(t => t.includes('which message is in hand'))).toBe(true)
+})

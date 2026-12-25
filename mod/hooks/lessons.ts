@@ -30,8 +30,11 @@ const MIN_QUOTE_CHARS = 8
 const MAX_SAID = 30
 const MAX_SAID_CHARS = 4000
 // How many T3 message ids one session remembers. A read happens only for a message that could
-// be a ship-it, so this is far more than a session sees; the oldest fall out, and a row that
-// old is behind the line by created_at anyway.
+// be a ship-it, so this is far more than a session sees, and the oldest fall out when it is
+// reached. What is remembered is the only thing allowing each row once: being behind the line
+// is no longer a backstop for all of them, because the row the run row names is admitted by
+// name at the line itself, so its id must stay however many ids are read after it — which is
+// what hostInHand below keeps, outside this cap.
 const MAX_READ = 200
 const PREFIX = 'chief-of-staff:'
 // What every ship-it starts with (register.tsx's SHIP_IT is anchored on it).
@@ -80,6 +83,10 @@ const hostSince = atom({ plugin: 'chief-of-staff', key: 'hostSince' } as const, 
 // and both halves of the bound rest on it, so a row that was read is refused by its id as well,
 // whatever its times say later.
 const hostRead = atom({ plugin: 'chief-of-staff', key: 'hostRead' } as const, [] as string[])
+// The id of the row let through by name, from its own run row, rather than by being newer than
+// the line. That row sits at the line, so nothing but having been read refuses it a second
+// time; it is kept here as well as in hostRead, where the cap above could evict it.
+const hostInHand = atom({ plugin: 'chief-of-staff', key: 'hostInHand' } as const, '')
 
 // Above every character a message id may hold ([\w:.-]), so a row created at the same moment as
 // the bound is behind it whatever its id, and only a later creation gets through.
@@ -98,10 +105,13 @@ const isNewer = (m: T3Message, since: string) => {
 // the watermark below is still its '' default, which every real row is newer than, so the
 // check would pass for free and leave the guard proving on text alone.
 const hostSeeded = atom({ plugin: 'chief-of-staff', key: 'hostSeeded' } as const, false)
-// Whether this session has already said that T3's record cannot be read.
-const hostToldDead = atom({ plugin: 'chief-of-staff', key: 'hostToldDead' } as const, false)
+// What this session has already said about T3's record being dead. Each notice is said once,
+// and each on its own: a record that cannot be read at all and a record that cannot say which
+// message is in hand are two different dead ends, and one latch for both would let the second
+// go unsaid after the first — a guard refusing in silence reads as a working one.
+const hostTold = atom({ plugin: 'chief-of-staff', key: 'hostTold' } as const, [] as string[])
 
-// hostSince, hostSeeded, hostRead and hostToldDead are session state and must stay session
+// hostSince, hostSeeded, hostRead, hostInHand and hostTold are session state and must stay session
 // state: they are never written to $.store and never restored from it, unlike the lessons
 // above. A hostSeeded of true carried into a session whose own seed failed would hand that
 // session a line it never drew, which is the hole the seed check exists to close.
@@ -109,10 +119,10 @@ const CANNOT = 'a "ship it" typed in T3 Code will not count in this session'
 const DEAD = `T3's record could not be read: ${CANNOT}`
 const UNKNOWN = `T3's record does not say which message is in hand: ${CANNOT}`
 
-/** Says once, per session, that nothing from T3 can count: a silent guard reads as a working one. */
+/** Says each notice once, per session, that nothing from T3 can count: a silent guard reads as a working one. */
 async function tellDead($: EngineInterface, text = DEAD): Promise<void> {
-  if (await read($, hostToldDead)) return
-  await update($, hostToldDead, () => true)
+  if ((await read($, hostTold)).includes(text)) return
+  await update($, hostTold, said => [...said, text])
   $.ui.toast(text)
 }
 
@@ -183,18 +193,24 @@ async function recordHostTyped($: EngineInterface, text: string): Promise<void> 
   }
   if (!found.newest) return
   const message = found.newest
-  const wasRead = (await read($, hostRead)).includes(message.key)
+  const wasRead = (await read($, hostRead)).includes(message.key) || (await read($, hostInHand)) === message.key
   const since = await read($, hostSince)
   const couldProve = message.isHis && !wasRead && flat(message.text).toLowerCase() === text.toLowerCase()
   // The line refuses everything T3 held as the session began — including the message that
   // started it, which T3 wrote before the run. That one is let through by name, from its own
-  // run row, and only when it is no older than the line: a message from before the session
-  // sits behind the line, so a run row naming it proves nothing.
-  const isOwn = couldProve && (isNewer(message, since) || (await isInHand($, message, since)))
+  // run row, and only when it is no older than the line: a message created before the line
+  // sits behind it, so a run row naming such a row proves nothing. A row created at the line
+  // itself is not older, and the message that starts a session is exactly that row.
+  const isFresh = couldProve && isNewer(message, since)
+  const isNamed = couldProve && !isFresh && (await isInHand($, message, since))
+  const isOwn = isFresh || isNamed
   // How far the record has been read moves on for any newest row, his or not: when the newest
   // is somebody else's, an older row of his behind it must not become proof later either.
   await update($, hostSince, since => (isNewer(message, since) ? mark(message) : since))
   if (!wasRead) await update($, hostRead, ids => [...ids, message.key].slice(-MAX_READ))
+  // A row admitted by name is admissible at the line for as long as the run row names it, so
+  // its id is kept outside that cap: evicted, it would prove all over again.
+  if (isNamed) await update($, hostInHand, () => message.key)
   if (isOwn) await update($, hostTyped, () => text)
 }
 
