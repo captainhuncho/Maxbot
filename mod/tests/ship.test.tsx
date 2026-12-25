@@ -429,7 +429,7 @@ test('T3 Code: "ship it" counts when T3 says Maxwell typed it, once', async ($, 
   }
   // One read as the session begins (what T3 already had), then one per message.
   expect(calls.length).toBe(3)
-  expect(calls[0]!.includes('-readonly')).toBe(true)
+  expect(calls[0]!.some(a => a.includes('?immutable=1'))).toBe(true)
   expect(calls[0]!.at(-1)).toContain(`thread_id = '${THREAD}'`)
 })
 
@@ -507,8 +507,9 @@ test('T3 Code: the turn, later messages, helpers and the merge form are held as 
 
 test("T3 Code: the row that stood for one message cannot prove a later message", async ($, on) => {
   base(on)
-  // One "ship it 31" of his, and T3's record never moves on from it.
-  let row: Row | string = 'nothing of his yet'
+  // One "ship it 31" of his, and T3's record never moves on from it. Nothing of his in the
+  // thread when the session begins: an empty answer, which is a read, not a failed one.
+  let row: Row | string = ''
   const calls = t3(on, () => row, THREAD, true)
   await start($)
   // The turn it arrived in ran no merge, and it ended with his words unspent.
@@ -520,4 +521,63 @@ test("T3 Code: the row that stood for one message cannot prove a later message",
   await prompt($, 'ship it 31', 'sdk')
   expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
   expect(calls.length).toBe(3)
+})
+
+// A failed read of T3's record must not read as "no record": with nothing noted, every real
+// message id differs from the '' default, so the guard would be left proving on text alone.
+function t3Reads(on: On, answer: () => Error | { exitCode: number; stdout: string }) {
+  const calls: (readonly string[])[] = []
+  on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
+  on('process.run', (_, e) => {
+    calls.push(e.argv)
+    const out = answer()
+    if (out instanceof Error) throw out
+    return { value: { ...out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  return calls
+}
+const rowOf = (row: Row, id = 'm-7') => ({ exitCode: 0, stdout: `${id}|2026-12-25T10:00:00Z|${JSON.stringify(row)}` })
+
+test("T3 Code: a failed seed read blocks every host claim for the session", async ($, on) => {
+  base(on)
+  // The session begins while T3's record cannot be read at all.
+  let answer: Error | { exitCode: number; stdout: string } = new Error('unable to open database file')
+  t3Reads(on, () => answer)
+  await start($)
+  // Then a "ship it 31" of his sits unspent in T3 and a relayed message arrives as 'sdk'
+  // carrying those same words. Nothing was noted at the seed, so the row proves nothing.
+  answer = rowOf(his('ship it 31'))
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: an open that fails outright is refused, not trusted', async ($, on) => {
+  base(on)
+  // What the real database answered before this fix: sqlite3 exits non-zero and says nothing.
+  let answer: Error | { exitCode: number; stdout: string } = { exitCode: 1, stdout: '' }
+  t3Reads(on, () => answer)
+  await start($)
+  answer = rowOf(his('ship it 31'))
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: an empty thread is not a failed read, so a later "ship it" still counts', async ($, on) => {
+  base(on)
+  // Nothing of his in the thread when the session begins: an answer, not a failure.
+  let answer: Error | { exitCode: number; stdout: string } = { exitCode: 0, stdout: '' }
+  t3Reads(on, () => answer)
+  await start($)
+  answer = rowOf(his('ship it 31'))
+  await prompt($, 'ship it 31', 'sdk')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+})
+
+test('T3 Code: a message that cannot be a ship-it never spawns sqlite3', async ($, on) => {
+  base(on)
+  const calls = t3Reads(on, () => rowOf(his('ship it 31')))
+  await start($)
+  for (const said of ['what is left?', 'a report came back', 'shipping it', 'merge the PR']) await prompt($, said, 'sdk')
+  // One read as the session began, and none for those four.
+  expect(calls.length).toBe(1)
 })

@@ -29,6 +29,8 @@ const MIN_QUOTE_CHARS = 8
 const MAX_SAID = 30
 const MAX_SAID_CHARS = 4000
 const PREFIX = 'chief-of-staff:'
+// What every ship-it starts with (register.tsx's SHIP_IT is anchored on it).
+const SHIP_IT_START = 'ship it'
 const TOOL = 'mcp__chief-of-staff__lessons'
 const COMMAND = 'lesson'
 const COMMAND_USAGE = 'Type /lesson approve <who> <number> or /lesson reject <who> <number>.'
@@ -61,6 +63,11 @@ const hostTyped = atom({ plugin: 'chief-of-staff', key: 'hostTyped' } as const, 
 // The T3 message that record already stood for. Kept across turns, so the same row
 // can never prove a later message that happens to read the same.
 const hostMsg = atom({ plugin: 'chief-of-staff', key: 'hostMsg' } as const, '')
+// Whether what T3 already held was read as this session began. False when that read
+// failed, and then nothing from T3 counts for the rest of the session: with no row
+// noted, `hostMsg` is still its '' default, which every real message id differs from,
+// so the identity check below would pass for free and leave the guard proving on text.
+const hostSeeded = atom({ plugin: 'chief-of-staff', key: 'hostSeeded' } as const, false)
 
 function memberKey(who: string | undefined): string {
   const key = (who ?? '').trim().toLowerCase().replace(/\s+/g, ' ').replace(PREFIX, '')
@@ -117,8 +124,12 @@ export async function claimOwnerTyped($: EngineInterface, accept: (typed: string
  * prove cannot prove it.
  */
 async function recordHostTyped($: EngineInterface, text: string): Promise<void> {
-  const message = await typedInT3($)
-  if (!message) return
+  // A record only counts when it can be held against a row already noted. If what T3 held
+  // as this session began could not be read, no row was noted, so nothing from T3 counts.
+  if (!(await read($, hostSeeded))) return
+  const found = await typedInT3($)
+  if (!found.ok || !found.message) return
+  const message = found.message
   const isOwn = message.key !== (await read($, hostMsg)) && flat(message.text).toLowerCase() === text.toLowerCase()
   await update($, hostMsg, () => message.key)
   if (isOwn) await update($, hostTyped, () => text)
@@ -151,7 +162,15 @@ export async function lessonsStart($: EngineInterface, members: string[]) {
   // Whatever T3 already had when this session began belongs to an earlier one: note it
   // now, so a "ship it" he typed and did not spend before cannot prove a message here.
   const earlier = await typedInT3($)
-  if (earlier) await update($, hostMsg, () => earlier.key)
+  if (earlier.ok) {
+    const first = earlier.message
+    if (first) await update($, hostMsg, () => first.key)
+    await update($, hostSeeded, () => true)
+  } else if (earlier.reason === 'read') {
+    // A dead read has to be visible: a guard that silently refuses for ever looks exactly
+    // like a working one, which is why the broken open went unnoticed.
+    $.ui.toast('T3\'s record could not be read: a "ship it" typed in T3 Code will not count in this session')
+  }
   await $.tool.register({
     name: 'lessons',
     description:
@@ -190,7 +209,12 @@ export function registerLessons(on: On, members: string[], mask: (text: string) 
   on('prompt.submit', async ($, e, next) => {
     const kind = e.origin?.kind
     await update($, hostTyped, () => '')
-    if (kind === 'sdk') await recordHostTyped($, flat(e.text).slice(0, MAX_SAID_CHARS))
+    // Only a message that could be a ship-it is worth reading T3's record for: anything else
+    // grants nothing, and a read spawns sqlite3 against a 179 MB file on every prompt. The
+    // guard's own SHIP_IT (register.tsx) is anchored on "ship it", so a message that does not
+    // start with those words can never be one; it decides the rest, this only skips the read.
+    const sdkText = kind === 'sdk' ? flat(e.text).slice(0, MAX_SAID_CHARS) : ''
+    if (sdkText.toLowerCase().startsWith(SHIP_IT_START)) await recordHostTyped($, sdkText)
     if (kind === 'composer' || kind === 'bridge') {
       const text = mask(flat(e.text)).slice(0, MAX_SAID_CHARS)
       if (text) await update($, ownerSaid, list => [...list, text].slice(-MAX_SAID))
