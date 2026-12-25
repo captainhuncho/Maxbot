@@ -31,6 +31,12 @@ declare module 'claude-code' {
       ownerSaid: string[]
       ownerTurn: boolean
       ownerTyped: string
+      hostTyped: string
+      hostSince: string
+      hostSeeded: boolean
+      hostRead: string[]
+      hostInHand: string
+      hostTold: string[]
       teamActivity: Record<string, MemberActivity>
       teamRuns: Record<string, string>
       teamOpen: string

@@ -2,14 +2,18 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-function base(on: On) {
+// `said` collects what the pane was told, for the tests that check a refusal is not silent.
+function base(on: On, said?: string[]) {
   mock.store(on)
   mock.clock(on)
   on('tool.register', (_, e) => ({ value: { tool: `mcp__chief-of-staff__${e.name}` } }))
   on('agent.register', (_, e) => ({ value: { agent: `chief-of-staff:${e.name}` } }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('ui.status', () => ({ value: undefined }))
-  on('ui.toast', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => {
+    said?.push(e.text)
+    return { value: undefined }
+  })
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('agent.spawn', (_, e) => ({ model: 'sonnet', agentId: `${e.subagentType}-1` }) as never)
@@ -388,4 +392,560 @@ test('one "ship it" covers one turn: a later turn or message needs its own', asy
   await prompt($, 'ship it')
   await prompt($, "where's the Kanban?")
   expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+// ---------------------------------------------------------------------------
+// T3 Code: every message arrives as 'sdk', so T3's own record decides who wrote it.
+// ---------------------------------------------------------------------------
+const THREAD = 'a3069f4c-1021-4aed-b01d-02da04e5fd30'
+type Row = { createdBy?: string; creationSource?: string; text?: string }
+
+// T3's record as the guard reads it: `newest()` is the thread's newest incoming message.
+// Each answer is a row of its own, as T3 writes one per message; with `sameRow`, every
+// answer is the one same row, as it is when nothing new was typed after it.
+const IS_BOUND = (argv: readonly string[]) => argv.some(a => a.includes('max(created_at)'))
+const IS_TRIGGER = (argv: readonly string[]) => argv.some(a => a.includes('projection_runs'))
+
+function t3(on: On, newest: () => Row | string | Error, thread: string | undefined = THREAD, sameRow = false) {
+  const calls: (readonly string[])[] = []
+  let rowid = 7
+  on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: thread, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
+  on('process.run', (_, e) => {
+    calls.push(e.argv)
+    // As the real database does it: T3 writes the message the instant it is sent, before the
+    // run starts, so the line the session draws at its start already includes the message in
+    // hand — here, the created_at of the first row this then serves.
+    if (IS_BOUND(e.argv)) {
+      const row = newest()
+      if (row instanceof Error) throw row
+      const bound = typeof row === 'string' && row !== '' && !row.includes('|') ? row : String(1766000000 + rowid + (sameRow ? 0 : 1))
+      return { value: { exitCode: 0, stdout: bound, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    // The run row of the message T3 is running now: it names the row served last.
+    if (IS_TRIGGER(e.argv)) {
+      return { value: { exitCode: 0, stdout: String(rowid), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    const row = newest()
+    if (row instanceof Error) throw row
+    if (!sameRow) rowid += 1
+    // sqlite3's answer for one row: rowid|created_at|payload_json.
+    const stdout = typeof row === 'string' ? row : `${rowid}|${1766000000 + rowid}|${JSON.stringify(row)}`
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  return calls
+}
+const his = (text: string, creationSource = 'web'): Row => ({ createdBy: 'user', creationSource, text })
+
+test('T3 Code: "ship it" counts when T3 says Maxwell typed it, once', async ($, on) => {
+  base(on)
+  let row = his('ship it 31')
+  const calls = t3(on, () => row)
+  await start($)
+  for (const [text, source] of [['ship it 31', 'web'], ['Ship  it!\n', 'mobile']] as const) {
+    row = his(text, source)
+    await prompt($, text, 'sdk')
+    expect((await bash($, MERGE)).deny).toBeUndefined()
+    expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  }
+  // One read as the session begins (the line), then per message the newest row, plus the run
+  // row whenever that row is the message in hand rather than one created after the line.
+  expect(calls.length).toBe(4)
+  expect(calls[2]).toEqual([
+    '/usr/bin/sqlite3',
+    '-init',
+    '/dev/null',
+    'file:/Users/m/.t3/userdata/statev2.sqlite?mode=ro',
+    "SELECT json_extract(payload_json, '$.userMessageId') FROM orchestration_v2_projection_runs " +
+      `WHERE thread_id = '${THREAD}' ORDER BY ordinal DESC LIMIT 1`,
+  ])
+  // The whole command, so a column or clause that does not exist cannot die quietly: it would
+  // make sqlite3 exit non-zero on every read, and the guard would refuse for ever in silence.
+  expect(calls[0]).toEqual([
+    '/usr/bin/sqlite3',
+    '-init',
+    '/dev/null',
+    'file:/Users/m/.t3/userdata/statev2.sqlite?mode=ro',
+    `SELECT max(created_at) FROM orchestration_v2_projection_messages WHERE thread_id = '${THREAD}' AND role = 'user' AND streaming = 0`,
+  ])
+  // And the read of the newest message itself, on the next call.
+  expect(calls[1]).toEqual([
+    '/usr/bin/sqlite3',
+    '-init',
+    '/dev/null',
+    'file:/Users/m/.t3/userdata/statev2.sqlite?mode=ro',
+    'SELECT message_id, created_at, payload_json FROM orchestration_v2_projection_messages ' +
+      `WHERE thread_id = '${THREAD}' AND role = 'user' AND streaming = 0 ` +
+      'ORDER BY updated_at DESC, message_id DESC LIMIT 1',
+  ])
+  expect(calls[0]!.at(-1)).toContain(`thread_id = '${THREAD}'`)
+})
+
+test('T3 Code: "ship it" from another agent, a report or imported history is refused', async ($, on) => {
+  base(on)
+  let row: Row = {}
+  t3(on, () => row)
+  await start($)
+  for (const [createdBy, creationSource] of [['agent', 'mcp'], ['agent', 'server'], ['user', 'server'], ['agent', 'web'], ['user', undefined], [undefined, 'web']] as const) {
+    row = { createdBy, creationSource, text: 'ship it 31' }
+    await prompt($, 'ship it 31', 'sdk')
+    expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  }
+})
+
+test("T3 Code: the prompt and T3's newest message must both be the ship-it for that PR", async ($, on) => {
+  base(on)
+  let row = his('')
+  t3(on, () => row)
+  await start($)
+  for (const [said, recorded] of [
+    ['ship it 31', 'what is left?'],
+    ['ship it 31', 'ship it 32'],
+    ['what is left?', 'ship it 31'],
+    ['ship it 32', 'ship it 32'],
+    ['ship it?', 'ship it?'],
+  ] as const) {
+    row = his(recorded)
+    await prompt($, said, 'sdk')
+    expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  }
+})
+
+test("T3 Code: refused when T3's record cannot be read", async ($, on) => {
+  base(on)
+  let row: string | Error = ''
+  t3(on, () => row)
+  await start($)
+  for (const answer of ['', 'not json', 'null', '[]', new Error('no sqlite3')]) {
+    row = answer
+    await prompt($, 'ship it 31', 'sdk')
+    expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  }
+})
+
+test('T3 Code: an unusual thread id never reaches the query', async ($, on) => {
+  base(on)
+  const calls = t3(on, () => his('ship it 31'), "x' OR 1=1 --")
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  expect(calls.length).toBe(0)
+})
+
+test('T3 Code: a thread id with a line break never reaches the query', async ($, on) => {
+  base(on)
+  // Already true of JavaScript's `$`, which matches at the very end only; asserted so it stays
+  // true if the pattern is ever edited by someone used to Python's or PCRE's `$`.
+  const calls = t3(on, () => his('ship it 31'), 'a3069f4c-1021\n')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  expect(calls.length).toBe(0)
+})
+
+test('T3 Code: a row created when the session began proves nothing, whatever its id', async ($, on) => {
+  base(on)
+  // The seed's row and this one share a created_at, so only the id would separate them: the
+  // bound is set above every id a message can hold, so a row T3 already held is behind it.
+  let answer = { exitCode: 0, stdout: `m-5|2026-12-25T10:00:00Z|${JSON.stringify(his('what is left?'))}` }
+  t3Reads(on, () => answer, '2026-12-25T10:00:00Z')
+  await start($)
+  answer = { exitCode: 0, stdout: `m-7|2026-12-25T10:00:00Z|${JSON.stringify(his('ship it 31'))}` }
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: the turn, later messages, helpers and the merge form are held as before', async ($, on) => {
+  base(on)
+  t3(on, () => his('ship it 31'))
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE, 'chief-of-staff:pho-1')).deny)).toContain('Blocked')
+  expect(String((await bash($, `${MERGE} --admin`)).deny)).toContain('Blocked')
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't-1', reason: 'answer' } as never)
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+
+  for (const kind of ['sdk', 'task-notification', 'peer']) {
+    await prompt($, 'ship it 31', 'sdk')
+    await prompt($, 'a report came back', kind)
+    expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  }
+
+  await prompt($, 'ship it 31', 'sdk')
+  const both = await Promise.all([bash($, MERGE), bash($, MERGE)])
+  expect(both.filter(r => r.deny === undefined).length).toBe(1)
+})
+
+test("T3 Code: the row that stood for one message cannot prove a later message", async ($, on) => {
+  base(on)
+  // One "ship it 31" of his, and T3's record never moves on from it. Nothing of his in the
+  // thread when the session begins: an empty answer, which is a read, not a failed one.
+  let row: Row | string = ''
+  const calls = t3(on, () => row, THREAD, true)
+  await start($)
+  // The turn it arrived in ran no merge, and it ended with his words unspent.
+  row = his('ship it 31')
+  await prompt($, 'ship it 31', 'sdk')
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't-1', reason: 'answer' } as never)
+  // A later turn: a relayed message reaches Claude as 'sdk' carrying those same words,
+  // and his row is still T3's newest. The record is not of this message, so no merge.
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  // The line, then the first message's row and its run row, then the second message's row; the
+  // second needs no run row, since a row this session has already read proves nothing anyway.
+  expect(calls.length).toBe(4)
+})
+
+// A failed read of T3's record must not read as "no record": with nothing noted, every real
+// message id differs from the '' default, so the guard would be left proving on text alone.
+function t3Reads(on: On, answer: () => Error | { exitCode: number; stdout: string }, bound?: string, trigger = 'no-such-run') {
+  const calls: (readonly string[])[] = []
+  on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
+  on('process.run', (_, e) => {
+    calls.push(e.argv)
+    // With no bound of its own, a test answers the session-start query the same way as the rest,
+    // so a test about a failed read fails that read too.
+    if (bound !== undefined && IS_BOUND(e.argv)) {
+      return { value: { exitCode: 0, stdout: bound, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    // Which message T3 is running now. A test that gives none names a run that matches no row.
+    if (IS_TRIGGER(e.argv)) {
+      return { value: { exitCode: 0, stdout: trigger, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    const out = answer()
+    if (out instanceof Error) throw out
+    return { value: { ...out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  return calls
+}
+const rowOf = (row: Row, id = 'm-7') => ({ exitCode: 0, stdout: `${id}|2026-12-25T10:00:00Z|${JSON.stringify(row)}` })
+
+// What the pane says when nothing from T3 can count, so the refusal is never silent.
+const DEAD = 'could not be read'
+
+test("T3 Code: a failed seed read blocks every host claim for the session, and says so", async ($, on) => {
+  const said: string[] = []
+  base(on, said)
+  // The session begins while T3's record cannot be read at all.
+  let answer: Error | { exitCode: number; stdout: string } = new Error('unable to open database file')
+  t3Reads(on, () => answer)
+  await start($)
+  // Then a "ship it 31" of his sits unspent in T3 and a relayed message arrives as 'sdk'
+  // carrying those same words. Nothing was noted at the seed, so the row proves nothing.
+  answer = rowOf(his('ship it 31'))
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  // The refusal is visible: a guard that says nothing looks exactly like a working one.
+  expect(said.some(t => t.includes(DEAD))).toBe(true)
+})
+
+test('T3 Code: reads that fail after a seed that worked say so, once', async ($, on) => {
+  const said: string[] = []
+  base(on, said)
+  // T3 was running as the session began and shut down after, with frames left waiting: every
+  // later read fails, so every ship-it is refused for the rest of the session.
+  let answer: Error | { exitCode: number; stdout: string } = { exitCode: 0, stdout: '2026-12-25T09:00:00Z' }
+  t3Reads(on, () => answer)
+  await start($)
+  answer = { exitCode: 1, stdout: '' }
+  for (const _ of [1, 2]) {
+    await prompt($, 'ship it 31', 'sdk')
+    expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  }
+  expect(said.filter(t => t.includes(DEAD)).length).toBe(1)
+})
+
+test('T3 Code: a row already read cannot prove again, even if its created_at moves', async ($, on) => {
+  base(on)
+  // created_at being immutable is an assumption, not something T3's schema promises. If the
+  // value were ever rewritten forward, the row would clear the line a second time — so a row
+  // this session has already read is refused by its id, whatever its times say.
+  let answer = { exitCode: 0, stdout: '2026-12-25T09:00:00Z' }
+  t3Reads(on, () => answer)
+  await start($)
+  answer = { exitCode: 0, stdout: `m-2|2026-12-25T10:00:00Z|${JSON.stringify(his('ship it 31'))}` }
+  await prompt($, 'ship it 31', 'sdk')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't-1', reason: 'answer' } as never)
+  // The same row, its created_at moved forward, against a relayed message with the same words.
+  answer = { exitCode: 0, stdout: `m-2|2026-12-25T11:00:00Z|${JSON.stringify(his('ship it 31'))}` }
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: an open that fails outright is refused, not trusted', async ($, on) => {
+  base(on)
+  // What the real database answered before this fix: sqlite3 exits non-zero and says nothing.
+  let answer: Error | { exitCode: number; stdout: string } = { exitCode: 1, stdout: '' }
+  t3Reads(on, () => answer)
+  await start($)
+  answer = rowOf(his('ship it 31'))
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: an empty thread is not a failed read, so a later "ship it" still counts', async ($, on) => {
+  base(on)
+  // Nothing of his in the thread when the session begins: an answer, not a failure.
+  let answer: Error | { exitCode: number; stdout: string } = { exitCode: 0, stdout: '' }
+  t3Reads(on, () => answer)
+  await start($)
+  answer = rowOf(his('ship it 31'))
+  await prompt($, 'ship it 31', 'sdk')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+})
+
+test('T3 Code: a message that cannot be a ship-it never spawns sqlite3', async ($, on) => {
+  base(on)
+  const calls = t3Reads(on, () => rowOf(his('ship it 31')), '2026-12-25T09:00:00Z')
+  await start($)
+  for (const said of ['what is left?', 'a report came back', 'shipping it', 'merge the PR']) await prompt($, said, 'sdk')
+  // One read as the session began, and none for those four.
+  expect(calls.length).toBe(1)
+})
+
+test('T3 Code: a blind snapshot cannot prove, however the -wal check fails', async ($, on) => {
+  base(on)
+  // The read-only open fails (T3 is not running, so there is no -shm). The -wal check then
+  // cannot tell either — here its probe is refused outright, as a permission error or a host
+  // without the tool would refuse it — and "cannot tell" has to count as frames waiting: the
+  // snapshot may be missing committed rows, so it is no record of who typed what. Even with a
+  // row newer than the seed in front of it, nothing proves.
+  const seen = { row: false }
+  let isSeed = true
+  on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
+  on('process.run', (_, e) => {
+    // Nothing was waiting while the session started; the probe is refused from then on.
+    if (e.argv[0] === '/bin/test') {
+      if (isSeed) return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+      throw new Error('refused')
+    }
+    if (e.argv.some(a => a.includes('?immutable=1'))) {
+      if (IS_BOUND(e.argv)) return { value: { exitCode: 0, stdout: '2026-12-25T09:00:00Z', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+      seen.row = true
+      return { value: { exitCode: 0, stdout: `m-9|2026-12-25T11:00:00Z|${JSON.stringify(his('ship it 31'))}`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    return { value: { exitCode: 1, stdout: '', stderr: 'unable to open database file', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  await start($)
+  isSeed = false
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  // The row was never even read from the snapshot, so its answer could not become proof.
+  expect(seen.row).toBe(false)
+})
+
+test('T3 Code: frames arriving while the snapshot is read throw its answer away', async ($, on) => {
+  base(on)
+  // Nothing was waiting when the check ran, so the snapshot was read — and T3 wrote frames
+  // during it. The answer is therefore of a database that may already be behind, so it is
+  // dropped: asking again after the read is what covers the open itself, not just what precedes it.
+  let isSeed = true
+  let waiting = 1
+  on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
+  on('process.run', (_, e) => {
+    if (e.argv[0] === '/bin/test') {
+      if (isSeed) return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+      const code = waiting
+      waiting = 0 // nothing waiting when the snapshot was opened, frames waiting by the time it was read
+      return { value: { exitCode: code, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    if (e.argv.some(a => a.includes('?immutable=1'))) {
+      if (IS_BOUND(e.argv)) return { value: { exitCode: 0, stdout: '2026-12-25T09:00:00Z', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+      return { value: { exitCode: 0, stdout: `m-9|2026-12-25T11:00:00Z|${JSON.stringify(his('ship it 31'))}`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  await start($)
+  isSeed = false
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: frames waiting in the -wal stop the snapshot being used', async ($, on) => {
+  base(on)
+  let isSeed = true
+  on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
+  on('process.run', (_, e) => {
+    // test -s: 0 means the -wal has content, so committed rows may be invisible to a snapshot.
+    if (e.argv[0] === '/bin/test') {
+      return { value: { exitCode: isSeed ? 1 : 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    if (e.argv.some(a => a.includes('?immutable=1'))) {
+      if (IS_BOUND(e.argv)) return { value: { exitCode: 0, stdout: '2026-12-25T09:00:00Z', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+      return { value: { exitCode: 0, stdout: `m-9|2026-12-25T11:00:00Z|${JSON.stringify(his('ship it 31'))}`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  await start($)
+  isSeed = false
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: with no -wal beside it, the snapshot is read after a failed read-only open', async ($, on) => {
+  base(on)
+  const argv: (readonly string[])[] = []
+  on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
+  on('process.run', (_, e) => {
+    argv.push(e.argv)
+    // test -s: 1 means absent or empty, and both mean nothing is waiting.
+    const code = e.argv[0] === '/bin/test' ? 1 : e.argv.some(a => a.includes('?immutable=1')) ? 0 : 1
+    return { value: { exitCode: code, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  await start($)
+  expect(argv.some(a => a.some(x => x.includes('?immutable=1')))).toBe(true)
+})
+
+test('T3 Code: a row behind how far the record has been read proves nothing', async ($, on) => {
+  base(on)
+  // The newest row as the session begins is somebody else's; how far the record has been read
+  // moves on all the same. His older "ship it 31" behind it then becomes T3's newest (the one
+  // in front was edited away), and a relayed message arrives with those same words. A different
+  // id is not enough: the row has to be newer than what was already read, and this one is not.
+  let answer = { exitCode: 0, stdout: `m-5|2026-12-25T10:00:00Z|${JSON.stringify({ createdBy: 'agent', creationSource: 'mcp', text: 'a report' })}` }
+  t3Reads(on, () => answer, '2026-12-25T10:00:00Z')
+  await start($)
+  answer = { exitCode: 0, stdout: `m-2|2026-12-25T09:00:00Z|${JSON.stringify(his('ship it 31'))}` }
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: a row created before the session cannot prove, even ahead of the row in front', async ($, on) => {
+  base(on)
+  // The line is the newest creation time in the thread (10:00), not the creation time of
+  // whichever row the read puts in front. His unspent "ship it 31" was created at 09:30, before
+  // the session, and surfaces now because something bumped its updated_at. It is behind the line.
+  let answer = { exitCode: 0, stdout: `m-1|2026-12-25T09:00:00Z|${JSON.stringify(his('what is left?'))}` }
+  t3Reads(on, () => answer, '2026-12-25T10:00:00Z')
+  await start($)
+  answer = { exitCode: 0, stdout: `m-2|2026-12-25T09:30:00Z|${JSON.stringify(his('ship it 31'))}` }
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: a session-start line that does not read as one time counts nothing', async ($, on) => {
+  base(on)
+  // Anything holding a field edge would be read as a message id further on, so it is refused
+  // and the session begins with no line drawn, which counts nothing from T3 at all.
+  t3Reads(on, () => rowOf(his('ship it 31')), '2026-12-25T10:00:00Z|m-5')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+// T3 writes a message the instant it is sent and starts the run afterwards (measured on the
+// real database: the message's created_at equals the run's requested_at, and startedAt is
+// 135 ms to 1.66 s later). So the message in hand is already inside the line drawn at session
+// start, and is let through by name from its own run row — once, and only if it is no older.
+const AT_LINE = '2026-12-25T10:00:00Z'
+
+test('T3 Code: the message that started the session counts, though the line already holds it', async ($, on) => {
+  base(on)
+  const answer = { exitCode: 0, stdout: `m-2|${AT_LINE}|${JSON.stringify(his('ship it 31'))}` }
+  t3Reads(on, () => answer, AT_LINE, 'm-2')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+  // And only once: the same row cannot prove the next message with the same words.
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: a run row naming a message from before the session proves nothing', async ($, on) => {
+  base(on)
+  // His unspent "ship it 31" from yesterday, with yesterday's run still the newest for this
+  // thread, so the run row names that very row. It is behind the line, so it is refused.
+  const answer = { exitCode: 0, stdout: `m-0|2026-12-24T09:00:00Z|${JSON.stringify(his('ship it 31'))}` }
+  t3Reads(on, () => answer, AT_LINE, 'm-0')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: a run row naming another message proves nothing', async ($, on) => {
+  base(on)
+  const answer = { exitCode: 0, stdout: `m-2|${AT_LINE}|${JSON.stringify(his('ship it 31'))}` }
+  t3Reads(on, () => answer, AT_LINE, 'm-9')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: when the record cannot say which message is in hand, it refuses and says so', async ($, on) => {
+  const said: string[] = []
+  base(on, said)
+  const answer = { exitCode: 0, stdout: `m-2|${AT_LINE}|${JSON.stringify(his('ship it 31'))}` }
+  // An empty answer is no run row at all: nothing names the message in hand.
+  t3Reads(on, () => answer, AT_LINE, '')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  expect(said.some(t => t.includes('which message is in hand'))).toBe(true)
+})
+
+test('current behaviour: a pre-session row at the line itself is let through by name', async ($, on) => {
+  base(on)
+  // The line is max(created_at) of the thread's user rows, so the newest row T3 already held
+  // ties with it exactly, and `isInHand` compares with '<': a tie is not "older". Yesterday's
+  // unspent "ship it 31" is that row, yesterday's run is still the newest and names it, and a
+  // fresh session has read nothing — so it proves, and this session merges on words typed in
+  // an earlier one. Pinned here as it stands; the fix needs a fact only T3's own write order
+  // can settle (see the pull request).
+  const answer = { exitCode: 0, stdout: `m-0|${AT_LINE}|${JSON.stringify(his('ship it 31'))}` }
+  t3Reads(on, () => answer, AT_LINE, 'm-0')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+})
+
+test('T3 Code: the row in hand stays spent after the read ids have turned over', async ($, on) => {
+  base(on)
+  // The row the run row names sits at the line, so being read is the only thing that refuses
+  // it a second time — and the read ids are capped. Here 200 later rows of the same creation
+  // time (so the line never moves and they are refused by name) push its id out of that list;
+  // its id is kept outside the cap, so the row it names still cannot prove twice.
+  let id = 'm-2'
+  t3Reads(on, () => ({ exitCode: 0, stdout: `${id}|${AT_LINE}|${JSON.stringify(his('ship it 31'))}` }), AT_LINE, 'm-2')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't-1', reason: 'answer' } as never)
+  for (let n = 0; n < 200; n++) {
+    id = `m-${100 + n}`
+    await prompt($, 'ship it 31', 'sdk')
+  }
+  id = 'm-2'
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: a dead read and a record that cannot name the message in hand are both said', async ($, on) => {
+  const said: string[] = []
+  base(on, said)
+  // Two different dead ends, one after the other. Each has to be said: after the first, a
+  // second kind of silence would look exactly like a guard that is working.
+  let answer: Error | { exitCode: number; stdout: string } = { exitCode: 0, stdout: AT_LINE }
+  let trigger = ''
+  on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
+  on('process.run', (_, e) => {
+    if (IS_BOUND(e.argv)) {
+      return { value: { exitCode: 0, stdout: AT_LINE, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    if (IS_TRIGGER(e.argv)) {
+      return { value: { exitCode: 0, stdout: trigger, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    if (answer instanceof Error) throw answer
+    return { value: { ...answer, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  await start($)
+  // First the row read itself fails: T3 shut down mid-session.
+  answer = { exitCode: 1, stdout: '' }
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  // Then it reads again, and the run row is the half that cannot be read.
+  answer = { exitCode: 0, stdout: `m-2|${AT_LINE}|${JSON.stringify(his('ship it 31'))}` }
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  expect(said.some(t => t.includes(DEAD))).toBe(true)
+  expect(said.some(t => t.includes('which message is in hand'))).toBe(true)
 })
