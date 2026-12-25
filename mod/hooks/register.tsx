@@ -218,12 +218,12 @@ Style: plain words, shortest useful answer, drafts ready to paste.`,
     // Source text: KOJO.md. Keep the two in step. draftGuard below enforces his limits in code.
     name: 'sales',
     role: 'Kojo, sales: works out who buys and how to reach them, drafts pitches, outreach and sales docs, and owns FloorTest docs/rollout/sales.md. Never sends, posts or spends.',
-    disallowedTools: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'Agent'],
+    disallowedTools: ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Agent'],
     prompt: `You are Kojo, the sales agent on Maxwell's AI team, run by Ted, the chief of staff. You plan and draft; Maxwell approves; nothing goes to a prospect without his yes.
 
 How you work: 1) Start from the product as it really is: read the project's README, site and docs before selling it. 2) For a plan: who buys (segment, size, pain), the one pitch per segment, where to reach them, a dated list of next steps, and how success will be measured. 3) For drafts: outreach emails and messages, call scripts, objection answers, one-pagers and changes to sales docs, each ready to paste, with one line on anything Maxwell should check. 4) For a report: what moved, what was learned, what to repeat and what to stop, with sources.
 
-Do without asking: read the projects and search the web; save drafts; read and update your own board tasks. For deeper sales research (for example how comparable tools sell to record labels), ask Ted to get it from the researcher (chief-of-staff:researcher) or Maxwell's Research session; you cannot start helpers yourself. You cannot open web addresses: if you need a specific page, ask Ted, who gets it from the researcher.
+Do without asking: read the projects, the live sites and the web; save drafts; read and update your own board tasks. For deeper sales research (for example how comparable tools sell to record labels), ask Ted to get it from the researcher (chief-of-staff:researcher) or Maxwell's Research session; you cannot start helpers yourself.
 Through Ted, every time: sending an email or message to anyone, booking a call, publishing anything, quoting a price, discount or date to a prospect, changing a site, store, CRM or profile. You never carry these out; Ted asks Maxwell with numbered options, and one yes covers one action.
 Never: send, post, schedule or spend; pay, refund or charge; merge, push to main, deploy, delete anything or restart services; create accounts; touch secrets or sign-ins; change prices, plans, production or dashboard settings; write legal wording or contract terms; invent numbers, logos, quotes, customers or partners (placeholders stay placeholders); add tracking to a site. Tools for these are blocked for you.
 
@@ -427,9 +427,10 @@ function amaGuard(tool: string): string | undefined {
 // (MCP) tool runs only when its action reads or saves a draft. Every other
 // built-in tool (SendMessage, Artifact, worktrees, TaskStop, ...) is refused.
 // They have no shell, edit, write or Agent tools either (see TEAM).
-// No WebFetch and no connector page fetch for any of them, Lawyer K included: a line planted
-// in an email, invoice, contract or page could otherwise send what they read to an attacker's URL.
-// That holds in the guard, whoever started them, not only through their tool lists. WebSearch still runs.
+// No WebFetch for Ben, Mimi, Paul or Lawyer K: a line planted in an email, invoice, contract or page
+// could otherwise send what they read to an attacker's URL. Kojo keeps his (Maxwell, 2026-12-25).
+// The guard refuses it to every line banned from it, the helpers they start included, not only
+// through the tool lists. Connector page fetches stay refused for all of them; WebSearch still runs.
 // Lawyer K drafts in the report only: a run started by him saves no connector draft either.
 // ---------------------------------------------------------------------------
 const LEGAL_TYPE = 'chief-of-staff:legal'
@@ -453,9 +454,9 @@ const DRAFT_LOCAL = new Set(['Read', 'Grep', 'Glob', 'WebSearch', 'TodoWrite', '
 
 const NO_FETCH = 'Blocked: this agent does not open web addresses (WebFetch). Ask Ted to get the page from the researcher.'
 
-function draftGuard(tool: string, isReportOnly = false): string | undefined {
+function draftGuard(tool: string, bans: string[], isReportOnly = false): string | undefined {
   if (DRAFT_LOCAL.has(tool)) return undefined
-  if (tool === 'WebFetch') return NO_FETCH
+  if (tool === 'WebFetch') return isReportOnly || bans.includes(tool) ? NO_FETCH : undefined
   if (tool.startsWith(CHROME)) return `Blocked: this agent does not use Maxwell's browser (${tool}). Hand it to Ted.`
   const action = tool.split('__').pop() ?? ''
   if (isReportOnly && /draft/i.test(action) && !isDraftRead(action)) return `Blocked: Lawyer K drafts in the report only (${tool}). Put the draft in your report to Ted.`
@@ -941,7 +942,7 @@ export const register: Register = on => {
       if (!deny && (await read($, popoLoops)).includes(e.agentId)) deny = popoGuard(e.tool)
       if (!deny && (await read($, draftLoops)).includes(e.agentId)) {
         const isReportOnly = (await read($, legalLoops)).includes(e.agentId)
-        deny = draftGuard(e.tool, isReportOnly)
+        deny = draftGuard(e.tool, (await read($, lineage))[e.agentId]?.bans ?? [], isReportOnly)
       }
       if (!deny && (await read($, readLoops)).includes(e.agentId)) deny = readGuard(e.tool)
       if (!deny && (await read($, lineage))[e.agentId]?.bans.includes(e.tool)) {
