@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 
 import type { LogEntry, Task, TaskStatus } from '../types'
 import { claimOwnerTyped, lessonsFor, lessonsStart, registerLessons } from './lessons'
@@ -630,6 +630,24 @@ function isShipItMerge(command: string, typed: string): boolean {
   return said[1] === undefined || digits(said[1]) === digits(merge[1])
 }
 
+// A repo flag decides which repository the merge lands in, so it may only name the one
+// this session works in: "ship it 31" about this project must not merge PR 31 of
+// someone else's. The session's own repository is the `origin` remote the host reports.
+const REPO_FLAG = /(?:--repo|-R) +([\w.-]+\/[\w.-]+)/g
+// origin as git spells it: https://github.com/owner/name(.git), git@github.com:owner/name(.git),
+// ssh://git@github.com/owner/name, with or without a trailing slash. Renames and redirects are not followed.
+const ORIGIN_REPO = /[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/
+
+async function isOwnRepo($: EngineInterface, command: string): Promise<boolean> {
+  const named = [...command.matchAll(REPO_FLAG)].map(m => m[1].toLowerCase())
+  // No repo flag: the merge runs where the session is, so there is nothing to check and nothing to look up.
+  if (named.length === 0) return true
+  // Fails closed: no repository, no `origin`, an unreadable remote or a failed lookup all refuse the merge.
+  const remote = (await $.session.repo().catch(() => null))?.remote
+  const own = (remote && ORIGIN_REPO.exec(remote)?.[1].toLowerCase()) || undefined
+  return own !== undefined && named.every(name => name === own)
+}
+
 // Tools other than Bash that run commands or code. Their input shapes are not
 // declared to the engine, so every string in the input is checked. Any other
 // tool whose input has a command, code or script string (Monitor, PowerShell,
@@ -1229,8 +1247,14 @@ export const register: Register = on => {
       }
       // One "ship it", one merge: the words are claimed in one step (so two merges sent
       // together cannot both use them), and used up whether or not the merge then succeeds.
+      // A repo flag naming another repository is refused before the words are claimed, so a
+      // refused merge does not use up Maxwell's "ship it".
       const isShipIt =
-        !deny && !e.agentId && isMerge(e.command) && (await claimOwnerTyped($, typed => isShipItMerge(e.command, typed)))
+        !deny &&
+        !e.agentId &&
+        isMerge(e.command) &&
+        (await isOwnRepo($, e.command)) &&
+        (await claimOwnerTyped($, typed => isShipItMerge(e.command, typed)))
       deny ??= guard(e.command, isShipIt)
     }
     // The same hard stops for the other tools that run commands or code; the ship-it exception is Bash-only.
