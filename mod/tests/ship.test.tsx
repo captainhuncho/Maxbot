@@ -36,6 +36,7 @@ const OWN_REPO = { root: '/repo', remote: OWN_REMOTE, internal: true, name: OWN 
 // cannot decide it. A merge naming no repository is refused.
 const MERGE = `gh pr merge 31 --merge --repo ${OWN}`
 const NO_FLAG = 'gh pr merge 31 --merge'
+const COMPOSE = { model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as never
 
 test('Ted may merge a numbered PR in the turn Maxwell started with "ship it"', async ($, on) => {
   base(on)
@@ -241,6 +242,36 @@ test('PR numbers are compared as digits, not as floating-point numbers', async (
   expect(String((await bash($, 'gh pr merge 9007199254740992 --merge')).deny)).toContain('Blocked')
   await prompt($, 'ship it 31')
   expect((await bash($, `gh pr merge 031 --merge --repo ${OWN}`)).deny).toBeUndefined()
+})
+
+// Twice now the guard has been tightened and this string left behind. The brief is what Ted
+// reads, so the command it gives him must be one the guard allows, flag and all.
+test("Ted's brief gives a merge the guard accepts", async ($, on) => {
+  base(on)
+  await start($)
+  const persona = (await $.prompt.compose(COMPOSE)).sections.find(s => s.id === 'chief-of-staff:persona')?.text ?? ''
+  const told = persona.match(/`(gh pr merge [^`]*)`/)?.[1] ?? ''
+  expect(told).toContain('--repo')
+  await prompt($, 'ship it 31')
+  expect((await bash($, told.replace('<number>', '31').replace('<owner/name>', OWN))).deny).toBeUndefined()
+})
+
+test('a refused merge says why, so a ship-it that does nothing is never silent', async ($, on) => {
+  base(on)
+  await start($)
+  await prompt($, 'ship it 31')
+  expect(String((await bash($, NO_FLAG)).deny)).toContain('add --repo owner/name')
+  await prompt($, 'ship it 31')
+  expect(String((await bash($, `${NO_FLAG} -R someone/else`)).deny)).toContain(`this session works in ${OWN.toLowerCase()}`)
+})
+
+test('a merge refused because the repository could not be read says so', async ($, on) => {
+  base(on, () => {
+    throw new Error('no git here')
+  })
+  await start($)
+  await prompt($, 'ship it 31')
+  expect(String((await bash($, MERGE)).deny)).toContain('could not be read')
 })
 
 test('a repo flag naming another repository is refused', async ($, on) => {
