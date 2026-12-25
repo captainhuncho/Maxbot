@@ -28,16 +28,19 @@ const bash = ($: Engine, command: string, agentId?: string) =>
   $.tool.call({ tool: 'Bash', command, ...(agentId ? { agentId } : {}) } as never)
 const start = ($: Engine) => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-const MERGE = 'gh pr merge 31 --merge'
-// The repository the session works in, as the host reports it and as a flag may name it.
+// The repository the session works in, as the host reports it and as the merge must name it.
 const OWN = 'captainhuncho/Maxbot'
 const OWN_REMOTE = `https://github.com/${OWN}.git`
 const OWN_REPO = { root: '/repo', remote: OWN_REMOTE, internal: true, name: OWN }
+// The one permitted form: the merge states the repository it lands in, so the shell's directory
+// cannot decide it. A merge naming no repository is refused.
+const MERGE = `gh pr merge 31 --merge --repo ${OWN}`
+const NO_FLAG = 'gh pr merge 31 --merge'
 
 test('Ted may merge a numbered PR in the turn Maxwell started with "ship it"', async ($, on) => {
   base(on)
   await start($)
-  for (const command of [MERGE, ` ${MERGE} `, 'gh pr merge 31 --merge --repo captainhuncho/Maxbot', 'gh pr merge 31 -R captainhuncho/Maxbot --merge']) {
+  for (const command of [MERGE, ` ${MERGE} `, `gh pr merge 31 -R ${OWN} --merge`, `gh pr merge 31 --repo ${OWN} --merge`]) {
     await prompt($, 'ship it')
     expect((await bash($, command)).deny).toBeUndefined()
   }
@@ -214,7 +217,7 @@ test('one "ship it" allows one merge even when two arrive together', async ($, o
   base(on)
   await start($)
   await prompt($, 'ship it')
-  const results = await Promise.all([bash($, MERGE), bash($, 'gh pr merge 32 --merge')])
+  const results = await Promise.all([bash($, MERGE), bash($, `gh pr merge 32 --merge --repo ${OWN}`)])
   expect(results.filter(r => r.deny === undefined).length).toBe(1)
 })
 
@@ -237,33 +240,52 @@ test('PR numbers are compared as digits, not as floating-point numbers', async (
   await prompt($, 'ship it 9007199254740993')
   expect(String((await bash($, 'gh pr merge 9007199254740992 --merge')).deny)).toContain('Blocked')
   await prompt($, 'ship it 31')
-  expect((await bash($, 'gh pr merge 031 --merge')).deny).toBeUndefined()
+  expect((await bash($, `gh pr merge 031 --merge --repo ${OWN}`)).deny).toBeUndefined()
 })
 
 test('a repo flag naming another repository is refused', async ($, on) => {
   base(on)
   await start($)
-  for (const flag of [
-    '-R someone/else',
-    '--repo someone/else',
-    '--repo captainhuncho/other',
-    '--repo other/Maxbot',
+  for (const command of [
+    `${NO_FLAG} -R someone/else`,
+    `${NO_FLAG} --repo someone/else`,
+    `${NO_FLAG} --repo captainhuncho/other`,
+    `${NO_FLAG} --repo other/Maxbot`,
+    `gh pr merge 31 -R someone/else --merge`,
     // Two flags: each must be this repository, whichever one gh would obey.
-    `--repo ${OWN} --repo someone/else`,
-    `--repo someone/else --repo ${OWN}`,
+    `${NO_FLAG} --repo ${OWN} --repo someone/else`,
+    `${NO_FLAG} --repo someone/else --repo ${OWN}`,
   ]) {
     await prompt($, 'ship it 31')
-    expect(String((await bash($, `${MERGE} ${flag}`)).deny)).toContain('Blocked')
+    expect(String((await bash($, command)).deny)).toContain('Blocked')
   }
   // A refused merge does not use up the words: the right merge in the same turn still runs.
-  expect((await bash($, `${MERGE} -R ${OWN}`)).deny).toBeUndefined()
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+})
+
+test('a merge that names no repository is refused: the shell directory must not decide it', async ($, on) => {
+  base(on)
+  await start($)
+  for (const command of [
+    NO_FLAG,
+    'gh pr merge 31 --merge --repo',
+    // Forms gh does not read as the flag are not the flag.
+    `${NO_FLAG} --repo=${OWN}`,
+    `${NO_FLAG} -R${OWN}`,
+    `${NO_FLAG} --repository ${OWN}`,
+  ]) {
+    await prompt($, 'ship it 31')
+    expect(String((await bash($, command)).deny)).toContain('Blocked')
+  }
+  // Refusing those spent nothing: the named form still runs on the same words.
+  expect((await bash($, MERGE)).deny).toBeUndefined()
 })
 
 test('the repo flag is matched against origin in every form git writes it, letter case ignored', async ($, on) => {
   base(on)
   await start($)
   await prompt($, 'ship it 31')
-  expect((await bash($, `${MERGE} -R CaptainHuncho/maxbot`)).deny).toBeUndefined()
+  expect((await bash($, `${NO_FLAG} -R CaptainHuncho/maxbot`)).deny).toBeUndefined()
 })
 
 for (const remote of [
@@ -278,9 +300,9 @@ for (const remote of [
     base(on, { root: '/repo', remote, internal: true, name: OWN })
     await start($)
     await prompt($, 'ship it 31')
-    expect((await bash($, `${MERGE} -R ${OWN}`)).deny).toBeUndefined()
+    expect((await bash($, MERGE)).deny).toBeUndefined()
     await prompt($, 'ship it 31')
-    expect(String((await bash($, `${MERGE} -R someone/else`)).deny)).toContain('Blocked')
+    expect(String((await bash($, `${NO_FLAG} -R someone/else`)).deny)).toContain('Blocked')
   })
 }
 
@@ -288,24 +310,24 @@ test('no repository at all refuses a merge that names one', async ($, on) => {
   base(on, null)
   await start($)
   await prompt($, 'ship it 31')
-  expect(String((await bash($, `${MERGE} -R ${OWN}`)).deny)).toContain('Blocked')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
 })
 
 test('a repository with no origin remote refuses a merge that names one', async ($, on) => {
   base(on, { root: '/repo', remote: null, internal: false, name: null })
   await start($)
   await prompt($, 'ship it 31')
-  expect(String((await bash($, `${MERGE} -R ${OWN}`)).deny)).toContain('Blocked')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
 })
 
 test('a remote nothing can be read out of refuses a merge that names a repo', async ($, on) => {
   base(on, { root: '/repo', remote: 'nonsense', internal: false, name: null })
   await start($)
   await prompt($, 'ship it 31')
-  expect(String((await bash($, `${MERGE} -R ${OWN}`)).deny)).toContain('Blocked')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
 })
 
-test('a failed lookup refuses a merge that names a repo; a merge with no repo flag asks nothing', async ($, on) => {
+test('a failed lookup refuses the merge, and a merge naming no repository never asks', async ($, on) => {
   let asked = 0
   base(on, () => {
     asked += 1
@@ -313,11 +335,14 @@ test('a failed lookup refuses a merge that names a repo; a merge with no repo fl
   })
   await start($)
   await prompt($, 'ship it 31')
-  expect(String((await bash($, `${MERGE} -R ${OWN}`)).deny)).toContain('Blocked')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
   expect(asked).toBe(1)
-  // With no repo flag there is no lookup at all, so the failure cannot reach it.
+  // A merge naming no repository is refused before any lookup, so the count does not move.
   await prompt($, 'ship it 31')
-  expect((await bash($, MERGE)).deny).toBeUndefined()
+  expect(String((await bash($, NO_FLAG)).deny)).toContain('Blocked')
+  expect(asked).toBe(1)
+  // Nor does an ordinary command.
+  expect((await bash($, 'npm test')).deny).toBeUndefined()
   expect(asked).toBe(1)
 })
 

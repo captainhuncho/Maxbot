@@ -616,8 +616,11 @@ function guard(command: string, isShipIt = false): string | undefined {
 // "ship it later") or a question ("ship it?") mean it is not a ship-it.
 const SHIP_IT = /^ship it(?: (?:pr )?#?(\d+))?[.!]*$/
 const digits = (n: string) => n.replace(/^0+(?=\d)/, '')
-// gh pr merge <number> --merge, with an optional --repo owner/name. No --admin, --auto, --squash, --rebase or --delete-branch.
-const SHIP_MERGE = /^gh +pr +merge +(\d+)( +(--merge|(--repo|-R) +[\w.-]+\/[\w.-]+))*$/
+// gh pr merge <number> --merge, with exactly one --repo owner/name (or -R), which is required:
+// see isOwnRepo. No --admin, --auto, --squash, --rebase or --delete-branch.
+// Every command this accepts, the earlier form (which made the flag optional and allowed several)
+// accepted too: the tokens are the same, so this only refuses more.
+const SHIP_MERGE = /^gh +pr +merge +(\d+)( +--merge)*( +(--repo|-R) +[\w.-]+\/[\w.-]+)( +--merge)*$/
 
 function isShipItMerge(command: string, typed: string): boolean {
   // The whole command must be the merge and nothing else: a chain, pipe, redirect,
@@ -630,22 +633,36 @@ function isShipItMerge(command: string, typed: string): boolean {
   return said[1] === undefined || digits(said[1]) === digits(merge[1])
 }
 
-// A repo flag decides which repository the merge lands in, so it may only name the one
-// this session works in: "ship it 31" about this project must not merge PR 31 of
-// someone else's. The session's own repository is the `origin` remote the host reports.
-const REPO_FLAG = /(?:--repo|-R) +([\w.-]+\/[\w.-]+)/g
+// A repo flag decides which repository the merge lands in, so the merge must carry one and it
+// may only name the repository this session works in: "ship it 31" about this project must not
+// merge PR 31 of someone else's. Without a flag `gh` obeys the shell's directory, and `cd`
+// carries from one Bash call to the next, so a merge that names nothing could still land
+// anywhere; naming this repository is what stops that, since `--repo` beats the directory.
+// The session's own repository is read out of the `origin` remote the host reports. Not out of
+// the host's own `name`: that is filled only when `internal` is true, which means the remote is on
+// the build's own list of repositories, not Maxwell's. For captainhuncho/Maxbot it is false and
+// `name` is null, so comparing against `name` would refuse every merge. Parse `remote`.
+// Not /g: `test` and `exec` on a global regex would alternate. `matchAll` gets a clone of its own.
+const REPO_FLAG = /(?:--repo|-R) +([\w.-]+\/[\w.-]+)/
 // origin as git spells it: https://github.com/owner/name(.git), git@github.com:owner/name(.git),
-// ssh://git@github.com/owner/name, with or without a trailing slash. Renames and redirects are not followed.
+// ssh://git@github.com/owner/name, with or without a trailing slash. Renames and redirects are
+// not followed, and scheme, host, port and userinfo are ignored: a remote on another host whose
+// last two path segments match (https://gitlab.com/owner/name) reads as owner/name, while
+// `gh --repo` always resolves against github.com. That needs a misconfigured origin to matter.
 const ORIGIN_REPO = /[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/
 
 async function isOwnRepo($: EngineInterface, command: string): Promise<boolean> {
-  const named = [...command.matchAll(REPO_FLAG)].map(m => m[1].toLowerCase())
-  // No repo flag: the merge runs where the session is, so there is nothing to check and nothing to look up.
-  if (named.length === 0) return true
-  // Fails closed: no repository, no `origin`, an unreadable remote or a failed lookup all refuse the merge.
-  const remote = (await $.session.repo().catch(() => null))?.remote
-  const own = (remote && ORIGIN_REPO.exec(remote)?.[1].toLowerCase()) || undefined
-  return own !== undefined && named.every(name => name === own)
+  // Fails closed, whatever goes wrong: no flag, no repository, no `origin`, an unreadable remote,
+  // a failed lookup, or a host where `$.session.repo` is missing or throws before it returns.
+  try {
+    const named = [...command.matchAll(new RegExp(REPO_FLAG, 'g'))].map(m => m[1].toLowerCase())
+    if (named.length === 0) return false
+    const remote = (await $.session.repo())?.remote
+    const own = (remote && ORIGIN_REPO.exec(remote)?.[1].toLowerCase()) || undefined
+    return own !== undefined && named.every(name => name === own)
+  } catch {
+    return false
+  }
 }
 
 // Tools other than Bash that run commands or code. Their input shapes are not
@@ -1247,8 +1264,8 @@ export const register: Register = on => {
       }
       // One "ship it", one merge: the words are claimed in one step (so two merges sent
       // together cannot both use them), and used up whether or not the merge then succeeds.
-      // A repo flag naming another repository is refused before the words are claimed, so a
-      // refused merge does not use up Maxwell's "ship it".
+      // The merge must name this repository, and a merge that names none or names another is
+      // refused before the words are claimed, so a refused merge does not use up Maxwell's "ship it".
       const isShipIt =
         !deny &&
         !e.agentId &&
