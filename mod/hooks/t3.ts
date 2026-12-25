@@ -34,19 +34,55 @@ const TYPED_IN = new Set(['web', 'mobile'])
 export type T3Message = {
   /** T3's own id for that message: no two messages share it, and a VACUUM cannot move it. */
   key: string
+  /** When T3 last changed that row, as T3 wrote it: the column this query orders on. */
+  at: string
   /** The words T3 recorded for it. */
   text: string
+  /** Whether T3's record says the user typed this one in T3's own app. */
+  isHis: boolean
 }
 
 /**
  * What T3's record says about the newest incoming message of this thread.
- * `ok` with a message: T3 says the user typed it in T3's own app. `ok` with
- * none: there is no such row (an empty thread, or the newest one is somebody
- * else's). Not `ok`: the record could not be read at all — no tool, a locked or
- * unreadable database, a timeout, an answer that does not parse, or no thread
- * to read ('absent'). A failed read never reads as proof, and never as "no row".
+ * `ok` with a row: that is T3's newest, with `isHis` saying whether T3's record
+ * says the user typed it in T3's own app. The row comes back either way, so the
+ * caller can mark how far it has read even when the newest message is somebody
+ * else's. `ok` with none: an empty thread. Not `ok`: the record could not be
+ * read at all — no tool, a locked or unreadable database, a timeout, an answer
+ * that does not parse, or no thread to read ('absent'). A failed read never
+ * reads as proof, and never as "no row".
  */
-export type T3Read = { ok: true; message?: T3Message } | { ok: false; reason: 'read' | 'absent' }
+export type T3Read = { ok: true; newest?: T3Message } | { ok: false; reason: 'read' | 'absent' }
+
+/** sqlite3 against one form of the database. Nothing when it cannot be opened or run. */
+async function query($: EngineInterface, db: string, sql: string): Promise<string | undefined> {
+  const out = await $.process.run([SQLITE, '-init', '/dev/null', db, sql], { timeoutMs: TIMEOUT_MS }).catch(() => undefined)
+  return out && out.exitCode === 0 ? out.stdout : undefined
+}
+
+/** Whether anything is waiting in a -wal beside the database, which a snapshot cannot see. */
+async function isWaiting($: EngineInterface, home: string): Promise<boolean> {
+  const head = await $.fs.read(`${home}/${STATE_DB}-wal`, { as: 'bytes', length: 1 }).catch(() => undefined)
+  return Boolean(head && typeof head === 'object' && 'base64' in head && head.base64)
+}
+
+/**
+ * The query's answer, read in the one way that can see what was just typed.
+ *
+ * `-readonly` fails outright on this database ("unable to open database file (14)"): it is in
+ * WAL mode, and a read-only open cannot create the -shm it needs. `mode=ro` attaches to the
+ * -shm T3 keeps while it is running, so it reads the -wal too, which is where a message typed
+ * seconds ago still sits. Only when that fails — T3 is not running, so there is no -shm — does
+ * this fall back to `immutable=1`, a fixed snapshot of the main database; and it refuses to use
+ * that snapshot while a -wal is waiting beside the file, because committed rows would then be
+ * invisible and an older row would read as the newest. Both ways answer nothing on any failure.
+ */
+async function newest($: EngineInterface, home: string, sql: string): Promise<string | undefined> {
+  const live = await query($, `file:${home}/${STATE_DB}?mode=ro`, sql)
+  if (live !== undefined) return live
+  if (await isWaiting($, home)) return undefined
+  return query($, `file:${home}/${STATE_DB}?immutable=1`, sql)
+}
 
 export async function typedInT3($: EngineInterface): Promise<T3Read> {
   try {
@@ -57,16 +93,12 @@ export async function typedInT3($: EngineInterface): Promise<T3Read> {
     // role = 'user', so this order reads the index instead of scanning 179 MB. A row can be
     // updated after it is written, so "newest" here is by last change, not by creation.
     // streaming = 0: T3's own triggers only act on finished rows, so neither does this.
-    const query =
+    const sql =
       'SELECT message_id, updated_at, payload_json FROM orchestration_v2_projection_messages ' +
       `WHERE thread_id = '${thread}' AND role = 'user' AND streaming = 0 ` +
       'ORDER BY updated_at DESC, message_id DESC LIMIT 1'
-    // file:...?immutable=1, not -readonly: the database is in WAL mode with no -shm file
-    // beside it, and a read-only open cannot create the one it would need, which fails as
-    // "unable to open database file (14)". immutable=1 opens the file as a fixed snapshot.
-    const db = `file:${home}/${STATE_DB}?immutable=1`
-    const { exitCode, stdout } = await $.process.run([SQLITE, '-init', '/dev/null', db, query], { timeoutMs: TIMEOUT_MS })
-    if (exitCode !== 0) return { ok: false, reason: 'read' }
+    const stdout = await newest($, home, sql)
+    if (stdout === undefined) return { ok: false, reason: 'read' }
     const answer = stdout.trim()
     // No row of his in this thread yet: an answer, not a failure.
     if (!answer) return { ok: true }
@@ -81,10 +113,9 @@ export async function typedInT3($: EngineInterface): Promise<T3Read> {
     // fields are always present, so strictness refuses nothing genuine. The 46 user/server
     // rows are the app's own messages in his name (notifications, relayed reports, replays):
     // leaving 'server' out of TYPED_IN is what stops those proving a ship-it. Never widen it.
-    if (message.createdBy !== 'user') return { ok: true }
-    if (typeof message.creationSource !== 'string' || !TYPED_IN.has(message.creationSource)) return { ok: true }
-    if (typeof message.text !== 'string') return { ok: true }
-    return { ok: true, message: { key: id, text: message.text } }
+    const isHis =
+      message.createdBy === 'user' && typeof message.creationSource === 'string' && TYPED_IN.has(message.creationSource)
+    return { ok: true, newest: { key: id, at, text: typeof message.text === 'string' ? message.text : '', isHis } }
   } catch {
     // No record, no tool or an unreadable answer: not proven to be him, and not proven absent.
     return { ok: false, reason: 'read' }

@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
 import type { Lesson } from '../types'
+import type { T3Message } from './t3'
 import { typedInT3 } from './t3'
 
 // ---------------------------------------------------------------------------
@@ -60,13 +61,23 @@ const ownerTyped = atom({ plugin: 'chief-of-staff', key: 'ownerTyped' } as const
 // The latest message from a program that runs Claude (T3 Code), kept only when T3's own
 // record says Maxwell typed that very message (t3.ts). It counts only for a "ship it".
 const hostTyped = atom({ plugin: 'chief-of-staff', key: 'hostTyped' } as const, '')
-// The T3 message that record already stood for. Kept across turns, so the same row
-// can never prove a later message that happens to read the same.
-const hostMsg = atom({ plugin: 'chief-of-staff', key: 'hostMsg' } as const, '')
+// How far T3's record has already been read: "<updated_at>|<message_id>" of the newest row
+// of his that T3 held as this session began, moved on to each row read since. A row proves a
+// message only when it is strictly newer than this, so a row written before the session can
+// never prove a message in it, however it becomes visible, and no row proves twice.
+const hostSince = atom({ plugin: 'chief-of-staff', key: 'hostSince' } as const, '')
+
+const mark = (m: T3Message) => `${m.at}|${m.key}`
+// T3's own order: the query sorts on updated_at then message_id, and SQLite compares both as
+// text, so they are compared as text here too. A message id holding '|' is refused in t3.ts.
+const isNewer = (m: T3Message, since: string) => {
+  const [at = '', id = ''] = since.split('|')
+  return m.at > at || (m.at === at && m.key > id)
+}
 // Whether what T3 already held was read as this session began. False when that read
-// failed, and then nothing from T3 counts for the rest of the session: with no row
-// noted, `hostMsg` is still its '' default, which every real message id differs from,
-// so the identity check below would pass for free and leave the guard proving on text.
+// failed, and then nothing from T3 counts for the rest of the session: with nothing read,
+// the watermark below is still its '' default, which every real row is newer than, so the
+// check would pass for free and leave the guard proving on text alone.
 const hostSeeded = atom({ plugin: 'chief-of-staff', key: 'hostSeeded' } as const, false)
 
 function memberKey(who: string | undefined): string {
@@ -128,10 +139,13 @@ async function recordHostTyped($: EngineInterface, text: string): Promise<void> 
   // as this session began could not be read, no row was noted, so nothing from T3 counts.
   if (!(await read($, hostSeeded))) return
   const found = await typedInT3($)
-  if (!found.ok || !found.message) return
-  const message = found.message
-  const isOwn = message.key !== (await read($, hostMsg)) && flat(message.text).toLowerCase() === text.toLowerCase()
-  await update($, hostMsg, () => message.key)
+  if (!found.ok || !found.newest) return
+  const message = found.newest
+  const isOwn =
+    message.isHis && isNewer(message, await read($, hostSince)) && flat(message.text).toLowerCase() === text.toLowerCase()
+  // How far the record has been read moves on for any newest row, his or not: when the newest
+  // is somebody else's, an older row of his behind it must not become proof later either.
+  await update($, hostSince, since => (isNewer(message, since) ? mark(message) : since))
   if (isOwn) await update($, hostTyped, () => text)
 }
 
@@ -163,8 +177,8 @@ export async function lessonsStart($: EngineInterface, members: string[]) {
   // now, so a "ship it" he typed and did not spend before cannot prove a message here.
   const earlier = await typedInT3($)
   if (earlier.ok) {
-    const first = earlier.message
-    if (first) await update($, hostMsg, () => first.key)
+    const first = earlier.newest
+    if (first) await update($, hostSince, () => mark(first))
     await update($, hostSeeded, () => true)
   } else if (earlier.reason === 'read') {
     // A dead read has to be visible: a guard that silently refuses for ever looks exactly
