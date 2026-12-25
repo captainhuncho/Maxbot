@@ -399,12 +399,21 @@ type Row = { createdBy?: string; creationSource?: string; text?: string }
 // T3's record as the guard reads it: `newest()` is the thread's newest incoming message.
 // Each answer is a row of its own, as T3 writes one per message; with `sameRow`, every
 // answer is the one same row, as it is when nothing new was typed after it.
+const IS_BOUND = (argv: readonly string[]) => argv.some(a => a.includes('max(created_at)'))
+
 function t3(on: On, newest: () => Row | string | Error, thread: string | undefined = THREAD, sameRow = false) {
   const calls: (readonly string[])[] = []
   let rowid = 7
   on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: thread, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
   on('process.run', (_, e) => {
     calls.push(e.argv)
+    // The line the session draws behind itself: every row this then serves was created after it.
+    if (IS_BOUND(e.argv)) {
+      const row = newest()
+      if (row instanceof Error) throw row
+      const bound = typeof row === 'string' && row !== '' && !row.includes('|') ? row : '1766000000'
+      return { value: { exitCode: 0, stdout: bound, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
     const row = newest()
     if (row instanceof Error) throw row
     if (!sameRow) rowid += 1
@@ -432,6 +441,14 @@ test('T3 Code: "ship it" counts when T3 says Maxwell typed it, once', async ($, 
   // The whole command, so a column or clause that does not exist cannot die quietly: it would
   // make sqlite3 exit non-zero on every read, and the guard would refuse for ever in silence.
   expect(calls[0]).toEqual([
+    '/usr/bin/sqlite3',
+    '-init',
+    '/dev/null',
+    'file:/Users/m/.t3/userdata/statev2.sqlite?mode=ro',
+    `SELECT max(created_at) FROM orchestration_v2_projection_messages WHERE thread_id = '${THREAD}' AND role = 'user'`,
+  ])
+  // And the read of the newest message itself, on the next call.
+  expect(calls[1]).toEqual([
     '/usr/bin/sqlite3',
     '-init',
     '/dev/null',
@@ -510,7 +527,7 @@ test('T3 Code: a row created when the session began proves nothing, whatever its
   // The seed's row and this one share a created_at, so only the id would separate them: the
   // bound is set above every id a message can hold, so a row T3 already held is behind it.
   let answer = { exitCode: 0, stdout: `m-5|2026-12-25T10:00:00Z|${JSON.stringify(his('what is left?'))}` }
-  t3Reads(on, () => answer)
+  t3Reads(on, () => answer, '2026-12-25T10:00:00Z')
   await start($)
   answer = { exitCode: 0, stdout: `m-7|2026-12-25T10:00:00Z|${JSON.stringify(his('ship it 31'))}` }
   await prompt($, 'ship it 31', 'sdk')
@@ -558,11 +575,16 @@ test("T3 Code: the row that stood for one message cannot prove a later message",
 
 // A failed read of T3's record must not read as "no record": with nothing noted, every real
 // message id differs from the '' default, so the guard would be left proving on text alone.
-function t3Reads(on: On, answer: () => Error | { exitCode: number; stdout: string }) {
+function t3Reads(on: On, answer: () => Error | { exitCode: number; stdout: string }, bound?: string) {
   const calls: (readonly string[])[] = []
   on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
   on('process.run', (_, e) => {
     calls.push(e.argv)
+    // With no bound of its own, a test answers the session-start query the same way as the rest,
+    // so a test about a failed read fails that read too.
+    if (bound !== undefined && IS_BOUND(e.argv)) {
+      return { value: { exitCode: 0, stdout: bound, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
     const out = answer()
     if (out instanceof Error) throw out
     return { value: { ...out, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
@@ -608,7 +630,7 @@ test('T3 Code: an empty thread is not a failed read, so a later "ship it" still 
 
 test('T3 Code: a message that cannot be a ship-it never spawns sqlite3', async ($, on) => {
   base(on)
-  const calls = t3Reads(on, () => rowOf(his('ship it 31')))
+  const calls = t3Reads(on, () => rowOf(his('ship it 31')), '2026-12-25T09:00:00Z')
   await start($)
   for (const said of ['what is left?', 'a report came back', 'shipping it', 'merge the PR']) await prompt($, said, 'sdk')
   // One read as the session began, and none for those four.
@@ -622,21 +644,28 @@ test('T3 Code: a blind snapshot cannot prove, however the -wal check fails', asy
   // without the tool would refuse it — and "cannot tell" has to count as frames waiting: the
   // snapshot may be missing committed rows, so it is no record of who typed what. Even with a
   // row newer than the seed in front of it, nothing proves.
-  const seen = { snapshot: false }
+  const seen = { row: false }
+  let isSeed = true
   on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
   on('process.run', (_, e) => {
-    if (e.argv[0] === '/bin/test') throw new Error('refused')
+    // Nothing was waiting while the session started; the probe is refused from then on.
+    if (e.argv[0] === '/bin/test') {
+      if (isSeed) return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+      throw new Error('refused')
+    }
     if (e.argv.some(a => a.includes('?immutable=1'))) {
-      seen.snapshot = true
+      if (IS_BOUND(e.argv)) return { value: { exitCode: 0, stdout: '2026-12-25T09:00:00Z', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+      seen.row = true
       return { value: { exitCode: 0, stdout: `m-9|2026-12-25T11:00:00Z|${JSON.stringify(his('ship it 31'))}`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
     }
     return { value: { exitCode: 1, stdout: '', stderr: 'unable to open database file', isStdoutTruncated: false, isStderrTruncated: false } } as never
   })
   await start($)
+  isSeed = false
   await prompt($, 'ship it 31', 'sdk')
   expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
-  // The snapshot was never even read, so its answer could not become proof.
-  expect(seen.snapshot).toBe(false)
+  // The row was never even read from the snapshot, so its answer could not become proof.
+  expect(seen.row).toBe(false)
 })
 
 test('T3 Code: frames arriving while the snapshot is read throw its answer away', async ($, on) => {
@@ -644,36 +673,45 @@ test('T3 Code: frames arriving while the snapshot is read throw its answer away'
   // Nothing was waiting when the check ran, so the snapshot was read — and T3 wrote frames
   // during it. The answer is therefore of a database that may already be behind, so it is
   // dropped: asking again after the read is what covers the open itself, not just what precedes it.
+  let isSeed = true
   let waiting = 1
   on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
   on('process.run', (_, e) => {
     if (e.argv[0] === '/bin/test') {
+      if (isSeed) return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
       const code = waiting
-      waiting = 0 // absent or empty the first time, frames waiting on every later ask
+      waiting = 0 // nothing waiting when the snapshot was opened, frames waiting by the time it was read
       return { value: { exitCode: code, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
     }
     if (e.argv.some(a => a.includes('?immutable=1'))) {
+      if (IS_BOUND(e.argv)) return { value: { exitCode: 0, stdout: '2026-12-25T09:00:00Z', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
       return { value: { exitCode: 0, stdout: `m-9|2026-12-25T11:00:00Z|${JSON.stringify(his('ship it 31'))}`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
     }
     return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
   })
   await start($)
+  isSeed = false
   await prompt($, 'ship it 31', 'sdk')
   expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
 })
 
 test('T3 Code: frames waiting in the -wal stop the snapshot being used', async ($, on) => {
   base(on)
+  let isSeed = true
   on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
   on('process.run', (_, e) => {
     // test -s: 0 means the -wal has content, so committed rows may be invisible to a snapshot.
-    if (e.argv[0] === '/bin/test') return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    if (e.argv[0] === '/bin/test') {
+      return { value: { exitCode: isSeed ? 1 : 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
     if (e.argv.some(a => a.includes('?immutable=1'))) {
+      if (IS_BOUND(e.argv)) return { value: { exitCode: 0, stdout: '2026-12-25T09:00:00Z', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
       return { value: { exitCode: 0, stdout: `m-9|2026-12-25T11:00:00Z|${JSON.stringify(his('ship it 31'))}`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
     }
     return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
   })
   await start($)
+  isSeed = false
   await prompt($, 'ship it 31', 'sdk')
   expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
 })
@@ -699,9 +737,32 @@ test('T3 Code: a row behind how far the record has been read proves nothing', as
   // in front was edited away), and a relayed message arrives with those same words. A different
   // id is not enough: the row has to be newer than what was already read, and this one is not.
   let answer = { exitCode: 0, stdout: `m-5|2026-12-25T10:00:00Z|${JSON.stringify({ createdBy: 'agent', creationSource: 'mcp', text: 'a report' })}` }
-  t3Reads(on, () => answer)
+  t3Reads(on, () => answer, '2026-12-25T10:00:00Z')
   await start($)
   answer = { exitCode: 0, stdout: `m-2|2026-12-25T09:00:00Z|${JSON.stringify(his('ship it 31'))}` }
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: a row created before the session cannot prove, even ahead of the row in front', async ($, on) => {
+  base(on)
+  // The line is the newest creation time in the thread (10:00), not the creation time of
+  // whichever row the read puts in front. His unspent "ship it 31" was created at 09:30, before
+  // the session, and surfaces now because something bumped its updated_at. It is behind the line.
+  let answer = { exitCode: 0, stdout: `m-1|2026-12-25T09:00:00Z|${JSON.stringify(his('what is left?'))}` }
+  t3Reads(on, () => answer, '2026-12-25T10:00:00Z')
+  await start($)
+  answer = { exitCode: 0, stdout: `m-2|2026-12-25T09:30:00Z|${JSON.stringify(his('ship it 31'))}` }
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: a session-start line that does not read as one time counts nothing', async ($, on) => {
+  base(on)
+  // Anything holding a field edge would be read as a message id further on, so it is refused
+  // and the session begins with no line drawn, which counts nothing from T3 at all.
+  t3Reads(on, () => rowOf(his('ship it 31')), '2026-12-25T10:00:00Z|m-5')
+  await start($)
   await prompt($, 'ship it 31', 'sdk')
   expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
 })

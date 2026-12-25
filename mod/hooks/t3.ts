@@ -101,11 +101,46 @@ async function newest($: EngineInterface, home: string, sql: string): Promise<st
   return (await isWaiting($, home)) ? undefined : snapshot
 }
 
+/**
+ * The newest creation time of any message of this thread the user is recorded as having sent:
+ * the line a session draws behind itself. Nothing T3 already held was created after it, so a
+ * row at or before it can never prove a message in this session, whenever it becomes visible
+ * and whatever happens to its updated_at. `ok` with '' is a thread with no such row yet.
+ * Not `ok` has the same meaning as everywhere else here: nothing was read, so nothing counts.
+ */
+export async function boundInT3($: EngineInterface): Promise<{ ok: true; created: string } | { ok: false; reason: 'read' | 'absent' }> {
+  try {
+    const where = await place($)
+    if (!where) return { ok: false, reason: 'absent' }
+    // The same partial index serves this: thread_id is its first column, so it reads that
+    // thread's user rows alone, not the table.
+    const sql =
+      'SELECT max(created_at) FROM orchestration_v2_projection_messages ' +
+      `WHERE thread_id = '${where.thread}' AND role = 'user'`
+    const stdout = await newest($, where.home, sql)
+    if (stdout === undefined) return { ok: false, reason: 'read' }
+    const created = stdout.trim()
+    // A '|' would be read as a field edge wherever this value is held against a row's own.
+    if (created.includes('|')) return { ok: false, reason: 'read' }
+    return { ok: true, created }
+  } catch {
+    return { ok: false, reason: 'read' }
+  }
+}
+
+/** Where to read, and under which thread, or nothing when this is not a T3 session. */
+async function place($: EngineInterface): Promise<{ home: string; thread: string } | undefined> {
+  const thread = await $.env.get('T3CODE_THREAD_ID')
+  const home = await $.env.get('HOME')
+  if (!home || !thread || !THREAD_ID.test(thread) || LINE_BREAK.test(thread)) return undefined
+  return { home, thread }
+}
+
 export async function typedInT3($: EngineInterface): Promise<T3Read> {
   try {
-    const thread = await $.env.get('T3CODE_THREAD_ID')
-    const home = await $.env.get('HOME')
-    if (!home || !thread || !THREAD_ID.test(thread) || LINE_BREAK.test(thread)) return { ok: false, reason: 'absent' }
+    const where = await place($)
+    if (!where) return { ok: false, reason: 'absent' }
+    const { home, thread } = where
     // T3 keeps a partial index on (thread_id, updated_at DESC, message_id DESC) where
     // role = 'user', so this order reads the index instead of scanning 179 MB. updated_at can
     // change after a row is written, which is why it orders the read but never bounds it: the

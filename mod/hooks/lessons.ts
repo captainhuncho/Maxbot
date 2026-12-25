@@ -3,7 +3,7 @@ import type { EngineInterface, On } from 'claude-code'
 
 import type { Lesson } from '../types'
 import type { T3Message } from './t3'
-import { typedInT3 } from './t3'
+import { boundInT3, typedInT3 } from './t3'
 
 // ---------------------------------------------------------------------------
 // Lessons: how the team gets better between runs. When Maxwell corrects how an
@@ -67,17 +67,16 @@ const hostTyped = atom({ plugin: 'chief-of-staff', key: 'hostTyped' } as const, 
 // row proves twice. The bound is created_at, which T3 never changes: updated_at orders the read
 // (it matches T3's own index) but would be no boundary, since a re-projection or replay can
 // bump it and float an old row to the front.
-// shortcut: the bound comes from T3's newest row, not from the newest creation time in the
-// thread, so a row created after that one but only surfacing later (its updated_at bumped
-// mid-session) is still inside the bound. Closing it costs one more query at session start,
-// SELECT max(created_at) over the thread's user rows; do that if a row is ever seen to do it.
+// The bound is taken at session start from the newest creation time in the thread, not from
+// whichever row happens to be in front: a row created after that one but surfacing only later,
+// its updated_at bumped mid-session, is then behind the bound like every other row T3 held.
 const hostSince = atom({ plugin: 'chief-of-staff', key: 'hostSince' } as const, '')
 
-// Above every character a message id may hold ([\w:.-]), so a row already read at the same
-// created_at as the bound is behind it whatever its id, and only a later creation gets through.
+// Above every character a message id may hold ([\w:.-]), so a row created at the same moment as
+// the bound is behind it whatever its id, and only a later creation gets through.
 const SEEN = '\uffff'
 const mark = (m: T3Message) => `${m.created}|${m.key}`
-const seed = (m: T3Message) => `${m.created}|${SEEN}`
+const seed = (created: string) => `${created}|${SEEN}`
 // Both columns are declared TEXT in T3's own schema (message_id TEXT PRIMARY KEY, created_at
 // TEXT NOT NULL) with no COLLATE clause anywhere in the table, so SQLite compares them with
 // BINARY, exactly as these string comparisons do. A message id holding '|' is refused in t3.ts.
@@ -184,12 +183,12 @@ export async function lessonsStart($: EngineInterface, members: string[]) {
     const saved = await $.store.get(STORE_KEY)
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) await update($, lessons, () => saved as Record<string, Lesson[]>)
   }
-  // Whatever T3 already had when this session began belongs to an earlier one: note it
-  // now, so a "ship it" he typed and did not spend before cannot prove a message here.
-  const earlier = await typedInT3($)
+  // Whatever T3 already had when this session began belongs to an earlier one: draw the line
+  // behind all of it now, so a "ship it" he typed and did not spend before cannot prove a
+  // message here. A bound that could not be read is a seed that did not happen.
+  const earlier = await boundInT3($)
   if (earlier.ok) {
-    const first = earlier.newest
-    if (first) await update($, hostSince, () => seed(first))
+    await update($, hostSince, () => seed(earlier.created))
     await update($, hostSeeded, () => true)
   } else if (earlier.reason === 'read') {
     // A dead read has to be visible: a guard that silently refuses for ever looks exactly
