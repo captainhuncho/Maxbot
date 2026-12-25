@@ -397,14 +397,19 @@ const THREAD = 'a3069f4c-1021-4aed-b01d-02da04e5fd30'
 type Row = { createdBy?: string; creationSource?: string; text?: string }
 
 // T3's record as the guard reads it: `newest()` is the thread's newest incoming message.
-function t3(on: On, newest: () => Row | string | Error, thread: string | undefined = THREAD) {
+// Each answer is a row of its own, as T3 writes one per message; with `sameRow`, every
+// answer is the one same row, as it is when nothing new was typed after it.
+function t3(on: On, newest: () => Row | string | Error, thread: string | undefined = THREAD, sameRow = false) {
   const calls: (readonly string[])[] = []
+  let rowid = 7
   on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: thread, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
   on('process.run', (_, e) => {
     calls.push(e.argv)
     const row = newest()
     if (row instanceof Error) throw row
-    const stdout = typeof row === 'string' ? row : JSON.stringify(row)
+    if (!sameRow) rowid += 1
+    // sqlite3's answer for one row: rowid|created_at|payload_json.
+    const stdout = typeof row === 'string' ? row : `${rowid}|${1766000000 + rowid}|${JSON.stringify(row)}`
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
   })
   return calls
@@ -422,7 +427,8 @@ test('T3 Code: "ship it" counts when T3 says Maxwell typed it, once', async ($, 
     expect((await bash($, MERGE)).deny).toBeUndefined()
     expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
   }
-  expect(calls.length).toBe(2)
+  // One read as the session begins (what T3 already had), then one per message.
+  expect(calls.length).toBe(3)
   expect(calls[0]!.includes('-readonly')).toBe(true)
   expect(calls[0]!.at(-1)).toContain(`thread_id = '${THREAD}'`)
 })
@@ -497,4 +503,21 @@ test('T3 Code: the turn, later messages, helpers and the merge form are held as 
   await prompt($, 'ship it 31', 'sdk')
   const both = await Promise.all([bash($, MERGE), bash($, MERGE)])
   expect(both.filter(r => r.deny === undefined).length).toBe(1)
+})
+
+test("T3 Code: the row that stood for one message cannot prove a later message", async ($, on) => {
+  base(on)
+  // One "ship it 31" of his, and T3's record never moves on from it.
+  let row: Row | string = 'nothing of his yet'
+  const calls = t3(on, () => row, THREAD, true)
+  await start($)
+  // The turn it arrived in ran no merge, and it ended with his words unspent.
+  row = his('ship it 31')
+  await prompt($, 'ship it 31', 'sdk')
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't-1', reason: 'answer' } as never)
+  // A later turn: a relayed message reaches Claude as 'sdk' carrying those same words,
+  // and his row is still T3's newest. The record is not of this message, so no merge.
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  expect(calls.length).toBe(3)
 })

@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On } from 'claude-code'
 
 import type { Lesson } from '../types'
-import { isTypedInT3 } from './t3'
+import { typedInT3 } from './t3'
 
 // ---------------------------------------------------------------------------
 // Lessons: how the team gets better between runs. When Maxwell corrects how an
@@ -55,9 +55,12 @@ const ownerSaid = atom({ plugin: 'chief-of-staff', key: 'ownerSaid' } as const, 
 const ownerTurn = atom({ plugin: 'chief-of-staff', key: 'ownerTurn' } as const, false)
 // The latest message Maxwell typed, kept even when empty, so an older message never stands in for it.
 const ownerTyped = atom({ plugin: 'chief-of-staff', key: 'ownerTyped' } as const, '')
-// The latest message from a program that runs Claude (T3 Code). Not known to be Maxwell's: it
-// counts only for a "ship it", and only once T3's own record says he typed it (t3.ts).
+// The latest message from a program that runs Claude (T3 Code), kept only when T3's own
+// record says Maxwell typed that very message (t3.ts). It counts only for a "ship it".
 const hostTyped = atom({ plugin: 'chief-of-staff', key: 'hostTyped' } as const, '')
+// The T3 message that record already stood for. Kept across turns, so the same row
+// can never prove a later message that happens to read the same.
+const hostMsg = atom({ plugin: 'chief-of-staff', key: 'hostMsg' } as const, '')
 
 function memberKey(who: string | undefined): string {
   const key = (who ?? '').trim().toLowerCase().replace(/\s+/g, ' ').replace(PREFIX, '')
@@ -88,7 +91,8 @@ export async function lessonsFor($: EngineInterface, who: string | undefined): P
  * words are used up in the same update, so two calls cannot both claim them.
  * Nothing is accepted when the turn did not begin with him typing (a schedule,
  * a notification, another session, a plugin). A message from T3 Code is used up
- * the same way, then accepted only if T3's record shows he typed it.
+ * the same way; it is only there at all when T3's record showed he typed that
+ * same message as the turn began (`recordHostTyped`).
  */
 export async function claimOwnerTyped($: EngineInterface, accept: (typed: string) => boolean): Promise<boolean> {
   let isClaimed = false
@@ -101,7 +105,23 @@ export async function claimOwnerTyped($: EngineInterface, accept: (typed: string
     return isClaimed
   }
   await update($, hostTyped, claim)
-  return isClaimed && isTypedInT3($, text => accept(flat(text).toLowerCase()))
+  return isClaimed
+}
+
+/**
+ * A message from a program that runs Claude (T3 Code) is kept as Maxwell's only
+ * when T3's own record is a record of this very message: the user typed it in
+ * T3's app, its words are the words that arrived, and its row has not already
+ * stood for an earlier message of this session. Anything else leaves nothing
+ * for a "ship it" to claim, so a record older than the message it is asked to
+ * prove cannot prove it.
+ */
+async function recordHostTyped($: EngineInterface, text: string): Promise<void> {
+  const message = await typedInT3($)
+  if (!message) return
+  const isOwn = message.key !== (await read($, hostMsg)) && flat(message.text).toLowerCase() === text.toLowerCase()
+  await update($, hostMsg, () => message.key)
+  if (isOwn) await update($, hostTyped, () => text)
 }
 
 /** Forget what Maxwell typed, so the same words cannot be acted on twice. */
@@ -128,6 +148,10 @@ export async function lessonsStart($: EngineInterface, members: string[]) {
     const saved = await $.store.get(STORE_KEY)
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) await update($, lessons, () => saved as Record<string, Lesson[]>)
   }
+  // Whatever T3 already had when this session began belongs to an earlier one: note it
+  // now, so a "ship it" he typed and did not spend before cannot prove a message here.
+  const earlier = await typedInT3($)
+  if (earlier) await update($, hostMsg, () => earlier.key)
   await $.tool.register({
     name: 'lessons',
     description:
@@ -165,7 +189,8 @@ export function registerLessons(on: On, members: string[], mask: (text: string) 
   // session or a plugin starts a turn that cannot propose a lesson.
   on('prompt.submit', async ($, e, next) => {
     const kind = e.origin?.kind
-    await update($, hostTyped, () => (kind === 'sdk' ? flat(e.text).slice(0, MAX_SAID_CHARS) : ''))
+    await update($, hostTyped, () => '')
+    if (kind === 'sdk') await recordHostTyped($, flat(e.text).slice(0, MAX_SAID_CHARS))
     if (kind === 'composer' || kind === 'bridge') {
       const text = mask(flat(e.text)).slice(0, MAX_SAID_CHARS)
       if (text) await update($, ownerSaid, list => [...list, text].slice(-MAX_SAID))
