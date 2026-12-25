@@ -20,10 +20,15 @@ import type { EngineInterface } from 'claude-code'
 // ---------------------------------------------------------------------------
 
 const SQLITE = '/usr/bin/sqlite3'
+const TEST = '/bin/test'
 const STATE_DB = '.t3/userdata/statev2.sqlite'
 const TIMEOUT_MS = 5000
-// A thread id goes into the query text, so only these characters are allowed.
+// A thread id goes into the query text, so only these characters are allowed. JavaScript's `$`
+// without the m flag matches at the very end only, so "abc\n" is already refused by the class
+// above (unlike Python and PCRE, where `$` also matches before one trailing newline); the
+// explicit test keeps that true whoever edits the pattern next.
 const THREAD_ID = /^[\w:.-]{1,200}$/
+const LINE_BREAK = /[\r\n]/
 // T3's own id for the message (its primary key). Text, so a row's identity survives
 // a VACUUM; only plain ids are accepted, since a '|' in one would break the parse below.
 const MESSAGE_ID = /^[\w:.-]{1,200}$/
@@ -34,8 +39,8 @@ const TYPED_IN = new Set(['web', 'mobile'])
 export type T3Message = {
   /** T3's own id for that message: no two messages share it, and a VACUUM cannot move it. */
   key: string
-  /** When T3 last changed that row, as T3 wrote it: the column this query orders on. */
-  at: string
+  /** When T3 wrote that row, as T3 wrote it. Never changes, so a boundary can rest on it. */
+  created: string
   /** The words T3 recorded for it. */
   text: string
   /** Whether T3's record says the user typed this one in T3's own app. */
@@ -60,10 +65,19 @@ async function query($: EngineInterface, db: string, sql: string): Promise<strin
   return out && out.exitCode === 0 ? out.stdout : undefined
 }
 
-/** Whether anything is waiting in a -wal beside the database, which a snapshot cannot see. */
+/**
+ * Whether frames are waiting in a -wal beside the database, which a snapshot cannot see.
+ * `test -s` answers 0 for a file with content and 1 for one that is absent or empty, and both
+ * of those mean no frames waiting. Anything else — another exit code, no tool, a timeout —
+ * cannot tell, and "cannot tell" counts as waiting, since stopping a blind snapshot is the
+ * whole point of the check. The -wal sits in the same directory as the database, so a read the
+ * database's own open would survive but this one would not is not a case that arises.
+ */
 async function isWaiting($: EngineInterface, home: string): Promise<boolean> {
-  const head = await $.fs.read(`${home}/${STATE_DB}-wal`, { as: 'bytes', length: 1 }).catch(() => undefined)
-  return Boolean(head && typeof head === 'object' && 'base64' in head && head.base64)
+  const out = await $.process
+    .run([TEST, '-s', `${home}/${STATE_DB}-wal`], { timeoutMs: TIMEOUT_MS })
+    .catch(() => undefined)
+  return out?.exitCode === 1 ? false : true
 }
 
 /**
@@ -81,20 +95,24 @@ async function newest($: EngineInterface, home: string, sql: string): Promise<st
   const live = await query($, `file:${home}/${STATE_DB}?mode=ro`, sql)
   if (live !== undefined) return live
   if (await isWaiting($, home)) return undefined
-  return query($, `file:${home}/${STATE_DB}?immutable=1`, sql)
+  const snapshot = await query($, `file:${home}/${STATE_DB}?immutable=1`, sql)
+  // T3 may have written frames while that snapshot was being read, which the snapshot did not
+  // see: asking again afterwards is what makes the check cover the open as well as precede it.
+  return (await isWaiting($, home)) ? undefined : snapshot
 }
 
 export async function typedInT3($: EngineInterface): Promise<T3Read> {
   try {
     const thread = await $.env.get('T3CODE_THREAD_ID')
     const home = await $.env.get('HOME')
-    if (!home || !thread || !THREAD_ID.test(thread)) return { ok: false, reason: 'absent' }
+    if (!home || !thread || !THREAD_ID.test(thread) || LINE_BREAK.test(thread)) return { ok: false, reason: 'absent' }
     // T3 keeps a partial index on (thread_id, updated_at DESC, message_id DESC) where
-    // role = 'user', so this order reads the index instead of scanning 179 MB. A row can be
-    // updated after it is written, so "newest" here is by last change, not by creation.
+    // role = 'user', so this order reads the index instead of scanning 179 MB. updated_at can
+    // change after a row is written, which is why it orders the read but never bounds it: the
+    // caller bounds on created_at, which T3 never changes.
     // streaming = 0: T3's own triggers only act on finished rows, so neither does this.
     const sql =
-      'SELECT message_id, updated_at, payload_json FROM orchestration_v2_projection_messages ' +
+      'SELECT message_id, created_at, payload_json FROM orchestration_v2_projection_messages ' +
       `WHERE thread_id = '${thread}' AND role = 'user' AND streaming = 0 ` +
       'ORDER BY updated_at DESC, message_id DESC LIMIT 1'
     const stdout = await newest($, home, sql)
@@ -102,10 +120,10 @@ export async function typedInT3($: EngineInterface): Promise<T3Read> {
     const answer = stdout.trim()
     // No row of his in this thread yet: an answer, not a failure.
     if (!answer) return { ok: true }
-    // sqlite3 answers one row as message_id|updated_at|payload_json. A message id holding
+    // sqlite3 answers one row as message_id|created_at|payload_json. A message id holding
     // a '|' is refused above, and a timestamp holds none, so the payload is the rest.
-    const [id = '', at = '', ...rest] = answer.split('|')
-    if (!MESSAGE_ID.test(id) || !at) return { ok: false, reason: 'read' }
+    const [id = '', created = '', ...rest] = answer.split('|')
+    if (!MESSAGE_ID.test(id) || !created) return { ok: false, reason: 'read' }
     const message = JSON.parse(rest.join('|')) as { createdBy?: unknown; creationSource?: unknown; text?: unknown } | null
     if (!message || typeof message !== 'object') return { ok: false, reason: 'read' }
     // Strict on purpose, and checked against the real rows (590 user-role rows: user/web 265,
@@ -115,7 +133,7 @@ export async function typedInT3($: EngineInterface): Promise<T3Read> {
     // leaving 'server' out of TYPED_IN is what stops those proving a ship-it. Never widen it.
     const isHis =
       message.createdBy === 'user' && typeof message.creationSource === 'string' && TYPED_IN.has(message.creationSource)
-    return { ok: true, newest: { key: id, at, text: typeof message.text === 'string' ? message.text : '', isHis } }
+    return { ok: true, newest: { key: id, created, text: typeof message.text === 'string' ? message.text : '', isHis } }
   } catch {
     // No record, no tool or an unreadable answer: not proven to be him, and not proven absent.
     return { ok: false, reason: 'read' }

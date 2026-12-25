@@ -436,7 +436,7 @@ test('T3 Code: "ship it" counts when T3 says Maxwell typed it, once', async ($, 
     '-init',
     '/dev/null',
     'file:/Users/m/.t3/userdata/statev2.sqlite?mode=ro',
-    'SELECT message_id, updated_at, payload_json FROM orchestration_v2_projection_messages ' +
+    'SELECT message_id, created_at, payload_json FROM orchestration_v2_projection_messages ' +
       `WHERE thread_id = '${THREAD}' AND role = 'user' AND streaming = 0 ` +
       'ORDER BY updated_at DESC, message_id DESC LIMIT 1',
   ])
@@ -492,6 +492,29 @@ test('T3 Code: an unusual thread id never reaches the query', async ($, on) => {
   await prompt($, 'ship it 31', 'sdk')
   expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
   expect(calls.length).toBe(0)
+})
+
+test('T3 Code: a thread id with a line break never reaches the query', async ($, on) => {
+  base(on)
+  // Already true of JavaScript's `$`, which matches at the very end only; asserted so it stays
+  // true if the pattern is ever edited by someone used to Python's or PCRE's `$`.
+  const calls = t3(on, () => his('ship it 31'), 'a3069f4c-1021\n')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+  expect(calls.length).toBe(0)
+})
+
+test('T3 Code: a row created when the session began proves nothing, whatever its id', async ($, on) => {
+  base(on)
+  // The seed's row and this one share a created_at, so only the id would separate them: the
+  // bound is set above every id a message can hold, so a row T3 already held is behind it.
+  let answer = { exitCode: 0, stdout: `m-5|2026-12-25T10:00:00Z|${JSON.stringify(his('what is left?'))}` }
+  t3Reads(on, () => answer)
+  await start($)
+  answer = { exitCode: 0, stdout: `m-7|2026-12-25T10:00:00Z|${JSON.stringify(his('ship it 31'))}` }
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
 })
 
 test('T3 Code: the turn, later messages, helpers and the merge form are held as before', async ($, on) => {
@@ -592,37 +615,78 @@ test('T3 Code: a message that cannot be a ship-it never spawns sqlite3', async (
   expect(calls.length).toBe(1)
 })
 
-test('T3 Code: a snapshot is not used while a -wal is waiting beside the database', async ($, on) => {
+test('T3 Code: a blind snapshot cannot prove, however the -wal check fails', async ($, on) => {
   base(on)
-  // A read-only open fails (T3 is not running, so there is no -shm), and a -wal is waiting, so
-  // the main database alone is not T3's record: rows committed to that -wal are invisible, and
-  // one of them could be an unspent "ship it" of his that a relayed message would then claim.
-  const argv: (readonly string[])[] = []
+  // The read-only open fails (T3 is not running, so there is no -shm). The -wal check then
+  // cannot tell either — here its probe is refused outright, as a permission error or a host
+  // without the tool would refuse it — and "cannot tell" has to count as frames waiting: the
+  // snapshot may be missing committed rows, so it is no record of who typed what. Even with a
+  // row newer than the seed in front of it, nothing proves.
+  const seen = { snapshot: false }
   on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
-  on('fs.read', (_, e) => (e.path === '/Users/m/.t3/userdata/statev2.sqlite-wal' ? ({ value: { base64: 'AA==' } } as never) : (() => { throw new Error('missing') })()))
   on('process.run', (_, e) => {
-    argv.push(e.argv)
-    const isSnapshot = e.argv.some(a => a.includes('?immutable=1'))
-    if (!isSnapshot) return { value: { exitCode: 1, stdout: '', stderr: 'unable to open database file', isStdoutTruncated: false, isStderrTruncated: false } } as never
-    return { value: { exitCode: 0, stdout: `m-2|2026-12-25T09:30:00Z|${JSON.stringify(his('ship it 31'))}`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    if (e.argv[0] === '/bin/test') throw new Error('refused')
+    if (e.argv.some(a => a.includes('?immutable=1'))) {
+      seen.snapshot = true
+      return { value: { exitCode: 0, stdout: `m-9|2026-12-25T11:00:00Z|${JSON.stringify(his('ship it 31'))}`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    return { value: { exitCode: 1, stdout: '', stderr: 'unable to open database file', isStdoutTruncated: false, isStderrTruncated: false } } as never
   })
   await start($)
   await prompt($, 'ship it 31', 'sdk')
   expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
-  // The snapshot was never read: the only call was the read-only open that failed.
-  expect(argv.every(a => a.some(x => x.includes('?mode=ro')))).toBe(true)
+  // The snapshot was never even read, so its answer could not become proof.
+  expect(seen.snapshot).toBe(false)
+})
+
+test('T3 Code: frames arriving while the snapshot is read throw its answer away', async ($, on) => {
+  base(on)
+  // Nothing was waiting when the check ran, so the snapshot was read — and T3 wrote frames
+  // during it. The answer is therefore of a database that may already be behind, so it is
+  // dropped: asking again after the read is what covers the open itself, not just what precedes it.
+  let waiting = 1
+  on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
+  on('process.run', (_, e) => {
+    if (e.argv[0] === '/bin/test') {
+      const code = waiting
+      waiting = 0 // absent or empty the first time, frames waiting on every later ask
+      return { value: { exitCode: code, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    if (e.argv.some(a => a.includes('?immutable=1'))) {
+      return { value: { exitCode: 0, stdout: `m-9|2026-12-25T11:00:00Z|${JSON.stringify(his('ship it 31'))}`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: frames waiting in the -wal stop the snapshot being used', async ($, on) => {
+  base(on)
+  on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
+  on('process.run', (_, e) => {
+    // test -s: 0 means the -wal has content, so committed rows may be invisible to a snapshot.
+    if (e.argv[0] === '/bin/test') return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    if (e.argv.some(a => a.includes('?immutable=1'))) {
+      return { value: { exitCode: 0, stdout: `m-9|2026-12-25T11:00:00Z|${JSON.stringify(his('ship it 31'))}`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    }
+    return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+  })
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
 })
 
 test('T3 Code: with no -wal beside it, the snapshot is read after a failed read-only open', async ($, on) => {
   base(on)
   const argv: (readonly string[])[] = []
   on('env.get', (_, e) => ({ value: ({ T3CODE_THREAD_ID: THREAD, HOME: '/Users/m' } as Record<string, string | undefined>)[e.name] }) as never)
-  on('fs.read', () => { throw new Error('missing') })
   on('process.run', (_, e) => {
     argv.push(e.argv)
-    const isSnapshot = e.argv.some(a => a.includes('?immutable=1'))
-    if (!isSnapshot) return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
-    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    // test -s: 1 means absent or empty, and both mean nothing is waiting.
+    const code = e.argv[0] === '/bin/test' ? 1 : e.argv.some(a => a.includes('?immutable=1')) ? 0 : 1
+    return { value: { exitCode: code, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
   })
   await start($)
   expect(argv.some(a => a.some(x => x.includes('?immutable=1')))).toBe(true)

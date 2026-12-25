@@ -16,6 +16,7 @@ Maxbot is Maxwell's AI team (the `mod/` Claude Code plugin) and Ted's always-on 
 
 **Rules that must stay true**
 1. No push to `main`/`master`, no merge (except on the owner's typed "ship it", Ted only; in T3 Code, only when T3's own message record says the owner typed it, `mod/hooks/t3.ts`), no remote branch deletion, no secret or `.env` access by the team. Enforced in `mod/hooks/register.tsx` (`GUARDS`), with tests.
+   - Reading that record touches T3's files, and "read-only" does not mean "touches nothing": the database is in WAL mode, so a read-only open (`file:...?mode=ro`) needs a writable `-shm` index beside it, writes read-mark slots into that index, and rebuilds it when its header is stale. It cannot write the main database or the `-wal`, cannot alter, add or lose a message, and cannot change what T3 shows; at worst it defers T3's next checkpoint for the length of the query, bounded by the 5-second timeout in `mod/hooks/t3.ts`. The alternative, a snapshot of the main file alone (`immutable=1`), cannot see messages still in the `-wal`, which is why it is used only as a fallback and never while frames are waiting.
 2. Specialists are read-only or draft-only where their brief says so, enforced by `disallowedTools` and per-agent guards, not by the brief alone.
 3. The service answers only Twilio, and only for the owner's number.
 4. The team log never stores secrets: commands are cut to 200 characters and key-shaped text is masked (`mask()`).

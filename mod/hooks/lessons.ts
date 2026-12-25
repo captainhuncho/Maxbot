@@ -61,18 +61,29 @@ const ownerTyped = atom({ plugin: 'chief-of-staff', key: 'ownerTyped' } as const
 // The latest message from a program that runs Claude (T3 Code), kept only when T3's own
 // record says Maxwell typed that very message (t3.ts). It counts only for a "ship it".
 const hostTyped = atom({ plugin: 'chief-of-staff', key: 'hostTyped' } as const, '')
-// How far T3's record has already been read: "<updated_at>|<message_id>" of the newest row
-// of his that T3 held as this session began, moved on to each row read since. A row proves a
-// message only when it is strictly newer than this, so a row written before the session can
-// never prove a message in it, however it becomes visible, and no row proves twice.
+// How far T3's record has already been read: "<created_at>|<message_id>", taken from T3's
+// newest row as this session began and moved on to each row read since. A row proves a message
+// only when it is strictly newer than this, so a row read before cannot prove one now, and no
+// row proves twice. The bound is created_at, which T3 never changes: updated_at orders the read
+// (it matches T3's own index) but would be no boundary, since a re-projection or replay can
+// bump it and float an old row to the front.
+// shortcut: the bound comes from T3's newest row, not from the newest creation time in the
+// thread, so a row created after that one but only surfacing later (its updated_at bumped
+// mid-session) is still inside the bound. Closing it costs one more query at session start,
+// SELECT max(created_at) over the thread's user rows; do that if a row is ever seen to do it.
 const hostSince = atom({ plugin: 'chief-of-staff', key: 'hostSince' } as const, '')
 
-const mark = (m: T3Message) => `${m.at}|${m.key}`
-// T3's own order: the query sorts on updated_at then message_id, and SQLite compares both as
-// text, so they are compared as text here too. A message id holding '|' is refused in t3.ts.
+// Above every character a message id may hold ([\w:.-]), so a row already read at the same
+// created_at as the bound is behind it whatever its id, and only a later creation gets through.
+const SEEN = '\uffff'
+const mark = (m: T3Message) => `${m.created}|${m.key}`
+const seed = (m: T3Message) => `${m.created}|${SEEN}`
+// Both columns are declared TEXT in T3's own schema (message_id TEXT PRIMARY KEY, created_at
+// TEXT NOT NULL) with no COLLATE clause anywhere in the table, so SQLite compares them with
+// BINARY, exactly as these string comparisons do. A message id holding '|' is refused in t3.ts.
 const isNewer = (m: T3Message, since: string) => {
   const [at = '', id = ''] = since.split('|')
-  return m.at > at || (m.at === at && m.key > id)
+  return m.created > at || (m.created === at && m.key > id)
 }
 // Whether what T3 already held was read as this session began. False when that read
 // failed, and then nothing from T3 counts for the rest of the session: with nothing read,
@@ -178,7 +189,7 @@ export async function lessonsStart($: EngineInterface, members: string[]) {
   const earlier = await typedInT3($)
   if (earlier.ok) {
     const first = earlier.newest
-    if (first) await update($, hostSince, () => mark(first))
+    if (first) await update($, hostSince, () => seed(first))
     await update($, hostSeeded, () => true)
   } else if (earlier.reason === 'read') {
     // A dead read has to be visible: a guard that silently refuses for ever looks exactly
