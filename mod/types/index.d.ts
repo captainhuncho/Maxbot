@@ -34,6 +34,8 @@ declare module 'claude-code' {
       hostTyped: string
       hostSince: string
       hostSeeded: boolean
+      hostRead: string[]
+      hostToldDead: boolean
       teamActivity: Record<string, MemberActivity>
       teamRuns: Record<string, string>
       teamOpen: string

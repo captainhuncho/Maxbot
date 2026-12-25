@@ -113,10 +113,12 @@ export async function boundInT3($: EngineInterface): Promise<{ ok: true; created
     const where = await place($)
     if (!where) return { ok: false, reason: 'absent' }
     // The same partial index serves this: thread_id is its first column, so it reads that
-    // thread's user rows alone, not the table.
+    // thread's user rows alone, not the table. streaming = 0 as in the row read below: a row
+    // still being written would otherwise raise the line and refuse the finished row that
+    // shares its created_at.
     const sql =
       'SELECT max(created_at) FROM orchestration_v2_projection_messages ' +
-      `WHERE thread_id = '${where.thread}' AND role = 'user'`
+      `WHERE thread_id = '${where.thread}' AND role = 'user' AND streaming = 0`
     const stdout = await newest($, where.home, sql)
     if (stdout === undefined) return { ok: false, reason: 'read' }
     const created = stdout.trim()

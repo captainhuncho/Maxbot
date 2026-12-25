@@ -29,6 +29,10 @@ const MAX_CHARS = 300
 const MIN_QUOTE_CHARS = 8
 const MAX_SAID = 30
 const MAX_SAID_CHARS = 4000
+// How many T3 message ids one session remembers. A read happens only for a message that could
+// be a ship-it, so this is far more than a session sees; the oldest fall out, and a row that
+// old is behind the line by created_at anyway.
+const MAX_READ = 200
 const PREFIX = 'chief-of-staff:'
 // What every ship-it starts with (register.tsx's SHIP_IT is anchored on it).
 const SHIP_IT_START = 'ship it'
@@ -71,6 +75,11 @@ const hostTyped = atom({ plugin: 'chief-of-staff', key: 'hostTyped' } as const, 
 // whichever row happens to be in front: a row created after that one but surfacing only later,
 // its updated_at bumped mid-session, is then behind the bound like every other row T3 held.
 const hostSince = atom({ plugin: 'chief-of-staff', key: 'hostSince' } as const, '')
+// Every message id read from T3 in this session. created_at being immutable is an assumption —
+// T3's schema types the column and forbids nulls, it does not promise the value never moves —
+// and both halves of the bound rest on it, so a row that was read is refused by its id as well,
+// whatever its times say later.
+const hostRead = atom({ plugin: 'chief-of-staff', key: 'hostRead' } as const, [] as string[])
 
 // Above every character a message id may hold ([\w:.-]), so a row created at the same moment as
 // the bound is behind it whatever its id, and only a later creation gets through.
@@ -89,6 +98,21 @@ const isNewer = (m: T3Message, since: string) => {
 // the watermark below is still its '' default, which every real row is newer than, so the
 // check would pass for free and leave the guard proving on text alone.
 const hostSeeded = atom({ plugin: 'chief-of-staff', key: 'hostSeeded' } as const, false)
+// Whether this session has already said that T3's record cannot be read.
+const hostToldDead = atom({ plugin: 'chief-of-staff', key: 'hostToldDead' } as const, false)
+
+// hostSince, hostSeeded, hostRead and hostToldDead are session state and must stay session
+// state: they are never written to $.store and never restored from it, unlike the lessons
+// above. A hostSeeded of true carried into a session whose own seed failed would hand that
+// session a line it never drew, which is the hole the seed check exists to close.
+const DEAD = 'T3\'s record could not be read: a "ship it" typed in T3 Code will not count in this session'
+
+/** Says once, per session, that nothing from T3 can count: a silent guard reads as a working one. */
+async function tellDead($: EngineInterface): Promise<void> {
+  if (await read($, hostToldDead)) return
+  await update($, hostToldDead, () => true)
+  $.ui.toast(DEAD)
+}
 
 function memberKey(who: string | undefined): string {
   const key = (who ?? '').trim().toLowerCase().replace(/\s+/g, ' ').replace(PREFIX, '')
@@ -149,13 +173,24 @@ async function recordHostTyped($: EngineInterface, text: string): Promise<void> 
   // as this session began could not be read, no row was noted, so nothing from T3 counts.
   if (!(await read($, hostSeeded))) return
   const found = await typedInT3($)
-  if (!found.ok || !found.newest) return
+  if (!found.ok) {
+    // A seed that worked and reads that fail from then on — T3 shut down mid-session, frames
+    // waiting since — refuses every ship-it for the rest of it, so say so here too.
+    await tellDead($)
+    return
+  }
+  if (!found.newest) return
   const message = found.newest
+  const wasRead = (await read($, hostRead)).includes(message.key)
   const isOwn =
-    message.isHis && isNewer(message, await read($, hostSince)) && flat(message.text).toLowerCase() === text.toLowerCase()
+    message.isHis &&
+    !wasRead &&
+    isNewer(message, await read($, hostSince)) &&
+    flat(message.text).toLowerCase() === text.toLowerCase()
   // How far the record has been read moves on for any newest row, his or not: when the newest
   // is somebody else's, an older row of his behind it must not become proof later either.
   await update($, hostSince, since => (isNewer(message, since) ? mark(message) : since))
+  if (!wasRead) await update($, hostRead, ids => [...ids, message.key].slice(-MAX_READ))
   if (isOwn) await update($, hostTyped, () => text)
 }
 
@@ -193,7 +228,7 @@ export async function lessonsStart($: EngineInterface, members: string[]) {
   } else if (earlier.reason === 'read') {
     // A dead read has to be visible: a guard that silently refuses for ever looks exactly
     // like a working one, which is why the broken open went unnoticed.
-    $.ui.toast('T3\'s record could not be read: a "ship it" typed in T3 Code will not count in this session')
+    await tellDead($)
   }
   await $.tool.register({
     name: 'lessons',
