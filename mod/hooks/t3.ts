@@ -130,6 +130,34 @@ export async function boundInT3($: EngineInterface): Promise<{ ok: true; created
   }
 }
 
+/**
+ * The message that started the run T3 is running now: T3 writes a message the instant it is
+ * sent and starts the run after it, so the message in hand is already in the record — and
+ * already inside any line drawn at session start, which would refuse it for ever. Its own run
+ * row names it, so it can be allowed by name, once, while everything older stays refused.
+ *
+ * Nothing on any failure: no run row, an unreadable answer, or an id that is not a plain id.
+ * The caller refuses when it cannot be told which message is in hand.
+ */
+export async function triggerInT3($: EngineInterface): Promise<{ ok: true; key: string } | { ok: false; reason: 'read' | 'absent' }> {
+  try {
+    const where = await place($)
+    if (!where) return { ok: false, reason: 'absent' }
+    // ordinal is T3's own per-thread run counter, and its index on (thread_id, ordinal) serves
+    // this, so the newest run of this thread is read without a scan.
+    const sql =
+      "SELECT json_extract(payload_json, '$.userMessageId') FROM orchestration_v2_projection_runs " +
+      `WHERE thread_id = '${where.thread}' ORDER BY ordinal DESC LIMIT 1`
+    const stdout = await newest($, where.home, sql)
+    if (stdout === undefined) return { ok: false, reason: 'read' }
+    const key = stdout.trim()
+    if (!MESSAGE_ID.test(key)) return { ok: false, reason: 'read' }
+    return { ok: true, key }
+  } catch {
+    return { ok: false, reason: 'read' }
+  }
+}
+
 /** Where to read, and under which thread, or nothing when this is not a T3 session. */
 async function place($: EngineInterface): Promise<{ home: string; thread: string } | undefined> {
   const thread = await $.env.get('T3CODE_THREAD_ID')

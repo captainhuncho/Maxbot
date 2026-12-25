@@ -3,7 +3,7 @@ import type { EngineInterface, On } from 'claude-code'
 
 import type { Lesson } from '../types'
 import type { T3Message } from './t3'
-import { boundInT3, typedInT3 } from './t3'
+import { boundInT3, triggerInT3, typedInT3 } from './t3'
 
 // ---------------------------------------------------------------------------
 // Lessons: how the team gets better between runs. When Maxwell corrects how an
@@ -105,13 +105,15 @@ const hostToldDead = atom({ plugin: 'chief-of-staff', key: 'hostToldDead' } as c
 // state: they are never written to $.store and never restored from it, unlike the lessons
 // above. A hostSeeded of true carried into a session whose own seed failed would hand that
 // session a line it never drew, which is the hole the seed check exists to close.
-const DEAD = 'T3\'s record could not be read: a "ship it" typed in T3 Code will not count in this session'
+const CANNOT = 'a "ship it" typed in T3 Code will not count in this session'
+const DEAD = `T3's record could not be read: ${CANNOT}`
+const UNKNOWN = `T3's record does not say which message is in hand: ${CANNOT}`
 
 /** Says once, per session, that nothing from T3 can count: a silent guard reads as a working one. */
-async function tellDead($: EngineInterface): Promise<void> {
+async function tellDead($: EngineInterface, text = DEAD): Promise<void> {
   if (await read($, hostToldDead)) return
   await update($, hostToldDead, () => true)
-  $.ui.toast(DEAD)
+  $.ui.toast(text)
 }
 
 function memberKey(who: string | undefined): string {
@@ -182,16 +184,34 @@ async function recordHostTyped($: EngineInterface, text: string): Promise<void> 
   if (!found.newest) return
   const message = found.newest
   const wasRead = (await read($, hostRead)).includes(message.key)
-  const isOwn =
-    message.isHis &&
-    !wasRead &&
-    isNewer(message, await read($, hostSince)) &&
-    flat(message.text).toLowerCase() === text.toLowerCase()
+  const since = await read($, hostSince)
+  const couldProve = message.isHis && !wasRead && flat(message.text).toLowerCase() === text.toLowerCase()
+  // The line refuses everything T3 held as the session began — including the message that
+  // started it, which T3 wrote before the run. That one is let through by name, from its own
+  // run row, and only when it is no older than the line: a message from before the session
+  // sits behind the line, so a run row naming it proves nothing.
+  const isOwn = couldProve && (isNewer(message, since) || (await isInHand($, message, since)))
   // How far the record has been read moves on for any newest row, his or not: when the newest
   // is somebody else's, an older row of his behind it must not become proof later either.
   await update($, hostSince, since => (isNewer(message, since) ? mark(message) : since))
   if (!wasRead) await update($, hostRead, ids => [...ids, message.key].slice(-MAX_READ))
   if (isOwn) await update($, hostTyped, () => text)
+}
+
+/**
+ * Whether this row is the message T3 is running now: its own run row names it, and it is not
+ * older than the line. Nothing when T3's record cannot say which message that is, which is as
+ * dead as a record that cannot be read at all, so it says so once and refuses.
+ */
+async function isInHand($: EngineInterface, message: T3Message, since: string): Promise<boolean> {
+  const [at = ''] = since.split('|')
+  if (message.created < at) return false
+  const trigger = await triggerInT3($)
+  if (!trigger.ok) {
+    await tellDead($, UNKNOWN)
+    return false
+  }
+  return trigger.key === message.key
 }
 
 /** Forget what Maxwell typed, so the same words cannot be acted on twice. */
