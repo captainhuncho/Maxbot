@@ -617,7 +617,7 @@ function guard(command: string, isShipIt = false): string | undefined {
 const SHIP_IT = /^ship it(?: (?:pr )?#?(\d+))?[.!]*$/
 const digits = (n: string) => n.replace(/^0+(?=\d)/, '')
 // gh pr merge <number> --merge, with exactly one --repo owner/name (or -R), which is required:
-// see isOwnRepo. No --admin, --auto, --squash, --rebase or --delete-branch.
+// see ownRepoRefusal. No --admin, --auto, --squash, --rebase or --delete-branch.
 // Every command this accepts, the earlier form (which made the flag optional and allowed several)
 // accepted too: the tokens are the same, so this only refuses more.
 const SHIP_MERGE = /^gh +pr +merge +(\d+)( +--merge)*( +(--repo|-R) +[\w.-]+\/[\w.-]+)( +--merge)*$/

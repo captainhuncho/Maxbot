@@ -38,6 +38,11 @@ const MERGE = `gh pr merge 31 --merge --repo ${OWN}`
 const NO_FLAG = 'gh pr merge 31 --merge'
 const COMPOSE = { model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] } as never
 
+// TED.md and mod/README.md cannot be asserted from here: a plugin test cannot import `node:fs`,
+// `$.fs` is undefined without a mock, and the loader refuses any file outside the plugin folder
+// and any file not named like code, so markdown is unreachable either way. Only the prompt Ted
+// actually runs on is testable, and the test below does that.
+
 test('Ted may merge a numbered PR in the turn Maxwell started with "ship it"', async ($, on) => {
   base(on)
   await start($)
@@ -244,8 +249,8 @@ test('PR numbers are compared as digits, not as floating-point numbers', async (
   expect((await bash($, `gh pr merge 031 --merge --repo ${OWN}`)).deny).toBeUndefined()
 })
 
-// Twice now the guard has been tightened and this string left behind. The brief is what Ted
-// reads, so the command it gives him must be one the guard allows, flag and all.
+// Twice now the guard has been tightened and a copy of the permitted command left behind. The
+// prompt is what Ted runs on, so the command it gives him must be one the guard allows, flag and all.
 test("Ted's brief gives a merge the guard accepts", async ($, on) => {
   base(on)
   await start($)
