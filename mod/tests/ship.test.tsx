@@ -3,8 +3,18 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 // `said` collects what the pane was told, for the tests that check a refusal is not silent.
-function base(on: On, said?: string[]) {
-  mock.store(on)
+// `kept` is the store itself, for the tests that read what one session leaves the next: given
+// one, base backs $.store with that object so a write shows up in it. Without one, the mock.
+function base(on: On, said?: string[], kept?: Record<string, unknown>) {
+  if (kept) {
+    on('store.get', (_, e) => ({ value: kept[e.key] }) as never)
+    on('store.set', (_, e) => {
+      kept[e.key] = e.value
+      return { value: undefined }
+    })
+  } else {
+    mock.store(on)
+  }
   mock.clock(on)
   on('tool.register', (_, e) => ({ value: { tool: `mcp__chief-of-staff__${e.name}` } }))
   on('agent.register', (_, e) => ({ value: { agent: `chief-of-staff:${e.name}` } }))
@@ -892,6 +902,43 @@ test('current behaviour: a pre-session row at the line itself is let through by 
   // an earlier one. Pinned here as it stands; the fix needs a fact only T3's own write order
   // can settle (see the pull request).
   const answer = { exitCode: 0, stdout: `m-0|${AT_LINE}|${JSON.stringify(his('ship it 31'))}` }
+  t3Reads(on, () => answer, AT_LINE, 'm-0')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+})
+
+test('T3 Code: a row an earlier session read cannot prove in this one', async ($, on) => {
+  // The pinned case above, a day on. Yesterday's session read m-0 and kept its id; today the
+  // line is redrawn at the same creation time, yesterday's run is still the newest and still
+  // names m-0, and this session has read nothing of its own — so the line and the session's own
+  // read ids both let it through, and only the kept id refuses it.
+  const saved = { spentIds: ['m-0'] }
+  base(on, undefined, saved)
+  const answer = { exitCode: 0, stdout: `m-0|${AT_LINE}|${JSON.stringify(his('ship it 31'))}` }
+  t3Reads(on, () => answer, AT_LINE, 'm-0')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect(String((await bash($, MERGE)).deny)).toContain('Blocked')
+})
+
+test('T3 Code: a row read is kept outside the session, so the next one refuses it', async ($, on) => {
+  const kept: Record<string, unknown> = {}
+  base(on, undefined, kept)
+  const answer = { exitCode: 0, stdout: `m-2|${AT_LINE}|${JSON.stringify(his('ship it 31'))}` }
+  t3Reads(on, () => answer, AT_LINE, 'm-2')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+  // Kept where the next session reads it, not only in this session's own list.
+  expect(kept.spentIds).toEqual(['m-2'])
+})
+
+test('T3 Code: ids kept from earlier sessions never refuse a ship-it typed now', async ($, on) => {
+  // The list only ever refuses: a message typed in this session is a row T3 has never written
+  // before, with an id of its own, so nothing carried over can reach it.
+  base(on, undefined, { spentIds: ['m-0', 'm-1', 'm-2'] })
+  const answer = { exitCode: 0, stdout: `m-3|2026-12-25T11:00:00Z|${JSON.stringify(his('ship it 31'))}` }
   t3Reads(on, () => answer, AT_LINE, 'm-0')
   await start($)
   await prompt($, 'ship it 31', 'sdk')

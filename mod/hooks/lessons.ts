@@ -24,6 +24,16 @@ import { boundInT3, triggerInT3, typedInT3 } from './t3'
 // ---------------------------------------------------------------------------
 
 const STORE_KEY = 'lessons'
+// Where the spent message ids are kept between sessions. There is no cap on them, and that is
+// the decision, not an oversight. A cap evicts, and whichever end it evicts from is a row that
+// can still be admitted: the ids that matter are the ones still tying their thread's line, and a
+// thread left alone long enough for its id to fall out is resumed with that id gone and its
+// unspent "ship it" proving all over again — the hole MAX_READ's cap opened once already. An id
+// is added only for a message that starts with "ship it", so a busy week adds a few dozen; at
+// around 45 bytes each that is a few kilobytes a year, and a decade of heavy use stays under a
+// megabyte. The whole list is rewritten on each addition, which is a few dozen writes of a file
+// that size a week.
+const SPENT_KEY = 'spentIds'
 const MAX_PER_MEMBER = 20
 const MAX_CHARS = 300
 const MIN_QUOTE_CHARS = 8
@@ -87,6 +97,12 @@ const hostRead = atom({ plugin: 'chief-of-staff', key: 'hostRead' } as const, []
 // the line. That row sits at the line, so nothing but having been read refuses it a second
 // time; it is kept here as well as in hostRead, where the cap above could evict it.
 const hostInHand = atom({ plugin: 'chief-of-staff', key: 'hostInHand' } as const, '')
+// Every message id this install has ever read from T3, kept in $.store so it outlives the
+// session. Across sessions the line is redrawn at T3's newest creation time, so the only row a
+// later session can still admit is the one tying that line, named by the run row — which is
+// exactly yesterday's unspent "ship it" when nothing has been typed in the thread since. Its id
+// is here, so it is refused by name today whatever its times or its run row say.
+const hostSpent = atom({ plugin: 'chief-of-staff', key: 'hostSpent' } as const, [] as string[])
 
 // Above every character a message id may hold ([\w:.-]), so a row created at the same moment as
 // the bound is behind it whatever its id, and only a later creation gets through.
@@ -115,6 +131,12 @@ const hostTold = atom({ plugin: 'chief-of-staff', key: 'hostTold' } as const, []
 // state: they are never written to $.store and never restored from it, unlike the lessons
 // above. A hostSeeded of true carried into a session whose own seed failed would hand that
 // session a line it never drew, which is the hole the seed check exists to close.
+// hostSpent is the one host atom that is store-backed, and it is safe to carry over for the
+// reason the others are not: every one of them, carried over, could let something through that
+// this session never established, while a longer list of spent ids can only ever refuse more.
+// It is never a reason to admit anything, so a store that cannot be read leaves the session
+// exactly as strict as the line and the session's own read ids already make it, and no stricter.
+// It is unbounded on purpose: see SPENT_KEY.
 const CANNOT = 'a "ship it" typed in T3 Code will not count in this session'
 const DEAD = `T3's record could not be read: ${CANNOT}`
 const UNKNOWN = `T3's record does not say which message is in hand: ${CANNOT}`
@@ -193,7 +215,10 @@ async function recordHostTyped($: EngineInterface, text: string): Promise<void> 
   }
   if (!found.newest) return
   const message = found.newest
-  const wasRead = (await read($, hostRead)).includes(message.key) || (await read($, hostInHand)) === message.key
+  const wasRead =
+    (await read($, hostRead)).includes(message.key) ||
+    (await read($, hostInHand)) === message.key ||
+    (await read($, hostSpent)).includes(message.key)
   const since = await read($, hostSince)
   const couldProve = message.isHis && !wasRead && flat(message.text).toLowerCase() === text.toLowerCase()
   // The line refuses everything T3 held as the session began — including the message that
@@ -207,7 +232,13 @@ async function recordHostTyped($: EngineInterface, text: string): Promise<void> 
   // How far the record has been read moves on for any newest row, his or not: when the newest
   // is somebody else's, an older row of his behind it must not become proof later either.
   await update($, hostSince, since => (isNewer(message, since) ? mark(message) : since))
-  if (!wasRead) await update($, hostRead, ids => [...ids, message.key].slice(-MAX_READ))
+  if (!wasRead) {
+    await update($, hostRead, ids => [...ids, message.key].slice(-MAX_READ))
+    // And the same id outside the session, so the next session refuses it before it gets as far
+    // as the line. Written for any row that was read, his or not: an id that has been read can
+    // never be needed again, because T3 gives each message one row and one id for life.
+    await $.store.set(SPENT_KEY, await update($, hostSpent, ids => [...ids, message.key]))
+  }
   // A row admitted by name is admissible at the line for as long as the run row names it, so
   // its id is kept outside that cap: evicted, it would prove all over again.
   if (isNamed) await update($, hostInHand, () => message.key)
@@ -253,6 +284,14 @@ export async function lessonsStart($: EngineInterface, members: string[]) {
   if (Object.keys(await read($, lessons)).length === 0) {
     const saved = await $.store.get(STORE_KEY)
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) await update($, lessons, () => saved as Record<string, Lesson[]>)
+  }
+  // The ids earlier sessions already read, so a row one of them read is refused here by name
+  // and never reaches the line at all. Nothing is said when this cannot be read: an empty list
+  // refuses nothing, which leaves the session as strict as the line alone makes it, and that is
+  // not a dead end worth a notice of its own.
+  if ((await read($, hostSpent)).length === 0) {
+    const spent = await $.store.get(SPENT_KEY)
+    if (Array.isArray(spent)) await update($, hostSpent, () => spent.filter(id => typeof id === 'string'))
   }
   // Whatever T3 already had when this session began belongs to an earlier one: draw the line
   // behind all of it now, so a "ship it" he typed and did not spend before cannot prove a
