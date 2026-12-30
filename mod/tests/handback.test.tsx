@@ -59,7 +59,7 @@ test('SendMessage stays closed for the read-only and inbox agents: it can reach 
   }
 })
 
-test('the draft agents run only their listed local tools; Artifact, worktrees and the rest are blocked, and WebFetch runs', async ($, on) => {
+test('the draft agents run only their listed local tools; Artifact, worktrees and the rest are blocked; only Kojo opens a web address', async ($, on) => {
   base(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
@@ -71,9 +71,10 @@ test('the draft agents run only their listed local tools; Artifact, worktrees an
     for (const id of [lead, helper]) {
       for (const tool of open) expect(await call($, id, tool)).toBe('ran')
       for (const tool of closed) expect(await call($, id, tool)).toContain('Blocked')
-      // Ben, Mimi, Paul and Kojo keep WebFetch for research; Kojo got his back (Maxwell, 2026-11-15). Lawyer K does not.
-      if (name === 'legal') expect(await call($, id, 'WebFetch')).toContain('Blocked')
-      else expect(await call($, id, 'WebFetch')).toBe('ran')
+      // No web addresses for Ben, Mimi, Paul and Lawyer K: a planted line could send what they read
+      // to a URL. Kojo keeps his, from 2026-11-15 (Maxwell, 2026-12-25).
+      if (name === 'sales') expect(await call($, id, 'WebFetch')).toBe('ran')
+      else expect(await call($, id, 'WebFetch')).toContain('Blocked')
     }
   }
 })
@@ -303,6 +304,27 @@ test('Lawyer K cannot open a web address, whoever started it and in its helpers;
       expect(await call($, id, 'WebFetch')).toContain('Blocked')
       expect(await call($, id, 'mcp__scrapling__fetch')).toContain('Blocked')
       expect(await call($, id, 'WebSearch')).toBe('ran')
+    }
+  }
+})
+
+test('Ben, Mimi and Paul cannot open a web address, whoever started them and in their helpers; Kojo still can; WebSearch runs for all', async ($, on) => {
+  base(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+  // A line planted in an email, invoice or page could ask them to open an attacker's URL carrying what they read.
+  for (const name of SAVERS) {
+    const direct = await spawn($, `chief-of-staff:${name}`)
+    const viaPho = await spawn($, `chief-of-staff:${name}`, await spawn($, 'chief-of-staff:pho'))
+    for (const lead of [direct, viaPho]) {
+      const helper = await spawn($, 'general-purpose', lead)
+      for (const id of [lead, helper]) {
+        // Kojo keeps WebFetch (Maxwell, 2026-12-25); a connector page fetch stays refused for him too.
+        if (name === 'sales') expect(await call($, id, 'WebFetch')).toBe('ran')
+        else expect(await call($, id, 'WebFetch')).toContain('does not open web addresses')
+        expect(await call($, id, 'mcp__scrapling__fetch')).toContain('Blocked')
+        expect(await call($, id, 'WebSearch')).toBe('ran')
+      }
     }
   }
 })
