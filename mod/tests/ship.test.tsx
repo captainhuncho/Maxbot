@@ -996,3 +996,70 @@ test('T3 Code: a dead read and a record that cannot name the message in hand are
   expect(said.some(t => t.includes(DEAD))).toBe(true)
   expect(said.some(t => t.includes('which message is in hand'))).toBe(true)
 })
+
+test('T3 Code: a read id that cannot be saved is said, and the rest of the prompt hook still runs', async ($, on) => {
+  const said: string[] = []
+  // The store refuses every write of the spent ids — full, or a write that fails for any other
+  // reason. The id is then kept for this session only, which refuses nothing less here; what
+  // must not happen is the write throwing through the hook, because the hook goes on to end
+  // what his last message unlocks, and a turn he did not type would keep it.
+  const kept: Record<string, unknown> = {}
+  Object.defineProperty(kept, 'spentIds', {
+    get: () => undefined,
+    set: () => {
+      throw new Error('store is full')
+    },
+  })
+  base(on, said, kept)
+  t3Reads(on, () => ({ exitCode: 0, stdout: `m-2|2026-12-25T11:00:00Z|${JSON.stringify(his('ship it 31'))}` }), AT_LINE, 'm-2')
+  await start($)
+  // He types, which is what opens the lesson-proposal gate for the turn.
+  await prompt($, 'Pho, always run the tests before you report from now on.')
+  // Then T3 relays a "ship it 31" of his. The row proves it, so the merge is allowed once.
+  await prompt($, 'ship it 31', 'sdk')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+  // The failed save is said, not swallowed in silence.
+  expect(said.some(t => t.includes('could not be saved'))).toBe(true)
+  // And the gate closed: the relayed turn is not one he typed, so no lesson can be proposed in it.
+  const proposed = await $.tool.call({
+    tool: 'mcp__chief-of-staff__lessons',
+    action: 'propose',
+    who: 'pho',
+    text: 'Always run the tests before reporting.',
+    quote: 'always run the tests before you report',
+  } as never)
+  expect(String(proposed.deny)).toContain('Blocked')
+})
+
+test('T3 Code: a session appending a read id keeps the ids another session added since', async ($, on) => {
+  // $.store has no compare-and-set and no merge, so the list this session loaded at its start
+  // is stale the moment another session appends to it. Here another session adds m-9 after this
+  // one loaded ['m-1']; the write must not drop it, or that row proves all over again tomorrow.
+  const kept: Record<string, unknown> = { spentIds: ['m-1'] }
+  base(on, undefined, kept)
+  t3Reads(on, () => ({ exitCode: 0, stdout: `m-2|2026-12-25T11:00:00Z|${JSON.stringify(his('ship it 31'))}` }), AT_LINE, 'm-2')
+  await start($)
+  kept.spentIds = ['m-1', 'm-9']
+  await prompt($, 'ship it 31', 'sdk')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+  expect(new Set(kept.spentIds as string[])).toEqual(new Set(['m-1', 'm-9', 'm-2']))
+})
+
+test('T3 Code: a store that cannot be read at session start still leaves the line drawn', async ($, on) => {
+  // The ids earlier sessions kept are read as the session starts, and that read can fail. It
+  // must not take the rest of the start with it: the line behind what T3 already held, and the
+  // note that it was drawn, come after it, and without them nothing from T3 counts all day —
+  // silently, which reads exactly like a working guard. A ship-it typed now still counts.
+  const kept: Record<string, unknown> = {}
+  Object.defineProperty(kept, 'spentIds', {
+    get: () => {
+      throw new Error('store is unreadable')
+    },
+    set: () => {},
+  })
+  base(on, undefined, kept)
+  t3Reads(on, () => ({ exitCode: 0, stdout: `m-2|2026-12-25T11:00:00Z|${JSON.stringify(his('ship it 31'))}` }), AT_LINE, 'm-2')
+  await start($)
+  await prompt($, 'ship it 31', 'sdk')
+  expect((await bash($, MERGE)).deny).toBeUndefined()
+})

@@ -28,11 +28,15 @@ const STORE_KEY = 'lessons'
 // the decision, not an oversight. A cap evicts, and whichever end it evicts from is a row that
 // can still be admitted: the ids that matter are the ones still tying their thread's line, and a
 // thread left alone long enough for its id to fall out is resumed with that id gone and its
-// unspent "ship it" proving all over again — the hole MAX_READ's cap opened once already. An id
-// is added only for a message that starts with "ship it", so a busy week adds a few dozen; at
-// around 45 bytes each that is a few kilobytes a year, and a decade of heavy use stays under a
-// megabyte. The whole list is rewritten on each addition, which is a few dozen writes of a file
-// that size a week.
+// unspent "ship it" proving all over again — the hole MAX_READ's cap opened once already. The id
+// written is T3's newest row at the time, whoever wrote it, not only a row of his; what bounds
+// how many there are is that the record is read at all only when the message that arrived starts
+// with "ship it" (prompt.submit below), so a busy week adds a few dozen. At around 45 bytes each
+// that is a few kilobytes a year, and a decade of heavy use stays under a megabyte. The whole
+// list is rewritten on each addition, which is a few dozen writes of a file that size a week.
+// The engine caps this plugin's whole store at 4 MiB, and past it every $.store.set is refused —
+// the lessons save included — so a list that ever approached it would take more than itself
+// down. It is nowhere near that, and keepSpent below says so once if a write is ever refused.
 const SPENT_KEY = 'spentIds'
 const MAX_PER_MEMBER = 20
 const MAX_CHARS = 300
@@ -136,10 +140,16 @@ const hostTold = atom({ plugin: 'chief-of-staff', key: 'hostTold' } as const, []
 // this session never established, while a longer list of spent ids can only ever refuse more.
 // It is never a reason to admit anything, so a store that cannot be read leaves the session
 // exactly as strict as the line and the session's own read ids already make it, and no stricter.
+// One thing a longer list does besides refusing: a spent id makes couldProve false, and the
+// run-row check that says UNKNOWN runs only when couldProve is true, so a spent id can also
+// silence that notice. Nothing was going to be admitted either way, so it opens nothing.
 // It is unbounded on purpose: see SPENT_KEY.
 const CANNOT = 'a "ship it" typed in T3 Code will not count in this session'
 const DEAD = `T3's record could not be read: ${CANNOT}`
 const UNKNOWN = `T3's record does not say which message is in hand: ${CANNOT}`
+// A read id that could not be kept outside the session. It still refuses for the rest of this
+// one; what is lost is the refusal a later session would have made on the same row.
+const UNSAVED = "what has already counted from T3's record could not be saved: a row read in this session may count again in a later one"
 
 /** Says each notice once, per session, that nothing from T3 can count: a silent guard reads as a working one. */
 async function tellDead($: EngineInterface, text = DEAD): Promise<void> {
@@ -237,12 +247,38 @@ async function recordHostTyped($: EngineInterface, text: string): Promise<void> 
     // And the same id outside the session, so the next session refuses it before it gets as far
     // as the line. Written for any row that was read, his or not: an id that has been read can
     // never be needed again, because T3 gives each message one row and one id for life.
-    await $.store.set(SPENT_KEY, await update($, hostSpent, ids => [...ids, message.key]))
+    await keepSpent($, message.key)
   }
   // A row admitted by name is admissible at the line for as long as the run row names it, so
   // its id is kept outside that cap: evicted, it would prove all over again.
   if (isNamed) await update($, hostInHand, () => message.key)
   if (isOwn) await update($, hostTyped, () => text)
+}
+
+/**
+ * Keeps one read id where the next session reads it, and adds it to this session's own list.
+ *
+ * The store is read again here, immediately before the write, and the two lists are unioned:
+ * the list this session loaded at its start is stale the moment another session appends to it,
+ * and a plain rewrite of that list would drop every id the other one added. $.store has no
+ * compare-and-set and no merge, so re-reading narrows the window from a whole session to this
+ * one call and cannot close it; two sessions writing inside this call can still lose ids.
+ *
+ * A write that throws is said once and swallowed: the id stays in this session's own list, so
+ * nothing is admitted here that would not have been, but a later session may admit that row.
+ * Letting it throw would skip the rest of prompt.submit, which clears what his last message
+ * unlocks, and that would be a turn he did not type keeping a turn's worth of his authority.
+ */
+async function keepSpent($: EngineInterface, key: string): Promise<void> {
+  try {
+    const saved = await $.store.get(SPENT_KEY)
+    const kept = Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : []
+    const ids = await update($, hostSpent, own => [...new Set([...kept, ...own, key])])
+    await $.store.set(SPENT_KEY, ids)
+  } catch {
+    await update($, hostSpent, ids => (ids.includes(key) ? ids : [...ids, key]))
+    await tellDead($, UNSAVED)
+  }
 }
 
 /**
@@ -281,17 +317,26 @@ export async function decideLesson($: EngineInterface, who: string, id: string, 
 
 /** Called from register.tsx's session.start: restores saved lessons and adds the tool. */
 export async function lessonsStart($: EngineInterface, members: string[]) {
-  if (Object.keys(await read($, lessons)).length === 0) {
-    const saved = await $.store.get(STORE_KEY)
-    if (saved && typeof saved === 'object' && !Array.isArray(saved)) await update($, lessons, () => saved as Record<string, Lesson[]>)
-  }
-  // The ids earlier sessions already read, so a row one of them read is refused here by name
-  // and never reaches the line at all. Nothing is said when this cannot be read: an empty list
-  // refuses nothing, which leaves the session as strict as the line alone makes it, and that is
-  // not a dead end worth a notice of its own.
-  if ((await read($, hostSpent)).length === 0) {
-    const spent = await $.store.get(SPENT_KEY)
-    if (Array.isArray(spent)) await update($, hostSpent, () => spent.filter(id => typeof id === 'string'))
+  // Both reads are in one try: a read that throws must not take the seed below with it. Without
+  // it, a store that cannot be read at all would skip the line being drawn, hostSeeded staying
+  // false, and this function's own notice — and a session that refuses everything from T3 all
+  // day in silence reads exactly like a working one. Restoring neither list only ever refuses
+  // more: no lessons stand, and the spent ids fall back to what this session reads for itself.
+  try {
+    if (Object.keys(await read($, lessons)).length === 0) {
+      const saved = await $.store.get(STORE_KEY)
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) await update($, lessons, () => saved as Record<string, Lesson[]>)
+    }
+    // The ids earlier sessions already read, so a row one of them read is refused here by name
+    // and never reaches the line at all. Nothing is said when this cannot be read: an empty list
+    // refuses nothing, which leaves the session as strict as the line alone makes it, and that is
+    // not a dead end worth a notice of its own.
+    if ((await read($, hostSpent)).length === 0) {
+      const spent = await $.store.get(SPENT_KEY)
+      if (Array.isArray(spent)) await update($, hostSpent, () => spent.filter(id => typeof id === 'string'))
+    }
+  } catch {
+    // Nothing to say here beyond what the seed below says for itself: an unread store admits nothing.
   }
   // Whatever T3 already had when this session began belongs to an earlier one: draw the line
   // behind all of it now, so a "ship it" he typed and did not spend before cannot prove a
@@ -359,6 +404,18 @@ export function registerLessons(on: On, members: string[], mask: (text: string) 
       await update($, ownerTyped, () => '')
       if (!e.turnId) await update($, ownerTurn, () => false)
     }
+    return next(e)
+    // A hook that throws is skipped and the hooks beneath it run in its place, so without this
+    // a throw in recordHostTyped above would leave ownerTyped and ownerTurn standing from his
+    // last message for a turn he did not type, and the lesson-proposal gate open for it. The
+    // prompt itself is let through: dropping what he typed is worse than a turn that can
+    // propose no lesson, and the ship-it guard fails closed either way (hostTyped is cleared
+    // first, above). If this handler's own writes throw too, the hook is absent and that stale
+    // state stands — nothing but the engine can cover that.
+  }).catch(async ($, e, next) => {
+    await update($, hostTyped, () => '')
+    await update($, ownerTyped, () => '')
+    if (!e.turnId) await update($, ownerTurn, () => false)
     return next(e)
   })
 
